@@ -237,7 +237,7 @@ fun AppsScreen(
                               isAdmin = isAdmin,
                               onCardClick = { onAppClick(item, "apps_hero") },
                               onActionClick = { onActionClick(item) },
-                              heroHeight = 196.dp,
+                              heroHeight = 256.dp,
                               transitionPrefix = "apps_hero",
                               modifier = Modifier.width(heroBannerWidth),
                             )

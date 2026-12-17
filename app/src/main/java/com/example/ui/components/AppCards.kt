@@ -113,14 +113,14 @@ fun FeaturedAppCard(
     contentPadding = PaddingValues(0.dp),
     modifier = modifier.fillMaxWidth().testTag("featured_card_${app.id}"),
   ) {
-      Box(modifier = Modifier.fillMaxWidth().height(heroHeight)) {
+      Box(modifier = Modifier.fillMaxWidth().heightIn(min = heroHeight)) {
         if (heroImage.isNotBlank()) {
           AsyncImage(
             model = heroImage,
             contentDescription = app.name,
             contentScale = ContentScale.Crop,
             modifier =
-              Modifier.fillMaxSize()
+              Modifier.matchParentSize()
                 .then(
                   if (app.screenshots.isNotEmpty()) {
                     Modifier.sharedElementIfAvailable("${transitionPrefix}_hero_${app.id}")
@@ -132,7 +132,7 @@ fun FeaturedAppCard(
         } else {
           Box(
             modifier =
-              Modifier.fillMaxSize()
+              Modifier.matchParentSize()
                 .background(
                   Brush.linearGradient(
                     colors = listOf(palette.accentBlue, Color(0xFF32ADE6), Color(0xFF5E5CE6))
@@ -149,48 +149,55 @@ fun FeaturedAppCard(
           }
         }
 
-        // Top badges row
-        Row(
-          modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Box(
-            modifier =
-              Modifier.clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.42f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-          ) {
-            Text(
-              text = "${app.category.uppercase(Locale.forLanguageTag("vi-VN"))} • NỔI BẬT",
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-          if (app.internal) {
-            InternalAppBadge(darkBackdrop = true)
-          }
-        }
-
-        // Bottom liquid glass info overlay
         Column(
-          modifier =
-            Modifier.align(Alignment.BottomCenter)
-              .fillMaxWidth()
-              .background(
-                Brush.verticalGradient(
-                  colors =
-                    listOf(
-                      Color.Transparent,
-                      Color.Black.copy(alpha = 0.65f),
-                      Color.Black.copy(alpha = 0.86f),
-                    )
-                )
-              )
-              .padding(18.dp)
+          modifier = Modifier.fillMaxWidth().heightIn(min = heroHeight),
+          verticalArrangement = Arrangement.SpaceBetween,
         ) {
+          // Top badges row
+          Row(
+            modifier =
+              Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier =
+                Modifier.weight(1f, fill = false)
+                  .clip(CircleShape)
+                  .background(Color.Black.copy(alpha = 0.42f))
+                  .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                  .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+              Text(
+                text = "${app.category.uppercase(Locale.forLanguageTag("vi-VN"))} • NỔI BẬT",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (app.internal) {
+              InternalAppBadge(darkBackdrop = true)
+            }
+          }
+
+          // Bottom liquid glass info overlay
+          Column(
+            modifier =
+              Modifier.fillMaxWidth()
+                .background(
+                  Brush.verticalGradient(
+                    colors =
+                      listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.65f),
+                        Color.Black.copy(alpha = 0.86f),
+                      )
+                  )
+                )
+                .padding(18.dp)
+          ) {
           Text(
             text = app.name,
             style = MaterialTheme.typography.headlineSmall,
@@ -266,6 +273,7 @@ fun FeaturedAppCard(
               color = palette.accentBlue,
               trackColor = Color.White.copy(alpha = 0.25f),
             )
+          }
           }
         }
       }

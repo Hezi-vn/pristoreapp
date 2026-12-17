@@ -156,7 +156,7 @@ fun TodayScreen(
                         isAdmin = isAdmin,
                         onCardClick = { onAppClick(item, "today_feat") },
                         onActionClick = { onActionClick(item) },
-                        heroHeight = 250.dp,
+                        heroHeight = 264.dp,
                         transitionPrefix = "today_feat",
                         modifier = Modifier.weight(1f),
                       )
