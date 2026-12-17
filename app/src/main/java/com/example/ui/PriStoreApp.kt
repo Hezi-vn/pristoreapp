@@ -16,9 +16,17 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Person
@@ -61,6 +69,7 @@ import com.example.data.model.UiState
 import com.example.data.repository.StoreAppRepository
 import com.example.data.system.ApkDownloadManager
 import com.example.data.system.InstalledAppChecker
+import com.example.ui.components.FloatingLiquidNavigationRail
 import com.example.ui.components.FloatingLiquidTabBar
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.StoreTabItem
@@ -205,129 +214,168 @@ fun PriStoreApp() {
     }
 
   LiquidGlassBackground {
-    Scaffold(
-      containerColor = Color.Transparent,
-      contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
-      snackbarHost = {
-        SnackbarHost(
-          hostState = snackbarHostState,
-          modifier =
-            Modifier.navigationBarsPadding()
-              .padding(bottom = if (selectedDetailItem == null) 78.dp else 12.dp),
-        )
-      },
-    ) { _ ->
-      SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-          targetState = selectedDetailItem?.app?.id,
-          transitionSpec = {
-            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-              scaleIn(
-                initialScale = 0.96f,
-                animationSpec =
-                  spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                  ),
-              )) togetherWith
-              (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                scaleOut(targetScale = 0.96f))
-          },
-          label = "detailTransition",
-        ) { detailId ->
-          val detailItem = detailId?.let { id -> allAppsList.firstOrNull { it.app.id == id } }
-          if (detailItem != null) {
-            AppDetailScreen(
-              item = detailItem,
-              isAdmin = isAdmin,
-              onBack = { selectedAppId = null },
-              onActionClick = { triggerActionWithNotificationCheck(detailItem) },
-              sharedTransitionScope = this@SharedTransitionLayout,
-              animatedVisibilityScope = this@AnimatedContent,
-            )
-          } else {
-            Box(modifier = Modifier.fillMaxSize()) {
-              when (selectedTab) {
-                StoreTabRoutes.TODAY ->
-                  TodayScreen(
-                    appsState = appsState,
-                    isAdmin = isAdmin,
-                    isRefreshing = isRefreshing,
-                    onRefresh = viewModel::pullToRefresh,
-                    onAppClick = { selectedAppId = it.app.id },
-                    onActionClick = triggerActionWithNotificationCheck,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                  )
-                StoreTabRoutes.APPS ->
-                  AppsScreen(
-                    appsState = appsState,
-                    isAdmin = isAdmin,
-                    selectedCategory = selectedCategory,
-                    onSelectCategory = viewModel::onCategorySelected,
-                    isRefreshing = isRefreshing,
-                    onRefresh = viewModel::pullToRefresh,
-                    onAppClick = { selectedAppId = it.app.id },
-                    onActionClick = triggerActionWithNotificationCheck,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                  )
-                StoreTabRoutes.UPDATES ->
-                  UpdatesScreen(
-                    appsState = appsState,
-                    isAdmin = isAdmin,
-                    isRefreshing = isRefreshing,
-                    onRefresh = viewModel::pullToRefresh,
-                    onUpdateAll = viewModel::updateAllApps,
-                    onAppClick = { selectedAppId = it.app.id },
-                    onActionClick = triggerActionWithNotificationCheck,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                  )
-                StoreTabRoutes.SEARCH ->
-                  SearchScreen(
-                    appsState = appsState,
-                    isAdmin = isAdmin,
-                    searchQuery = searchQuery,
-                    onSearchQueryChanged = viewModel::onSearchQueryChanged,
-                    onAppClick = { selectedAppId = it.app.id },
-                    onActionClick = triggerActionWithNotificationCheck,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                  )
-                StoreTabRoutes.ACCOUNT ->
-                  AccountScreen(
-                    currentUser = currentUser,
-                    userRole = userRole,
-                    developerProfile = developerProfile,
-                    myApps = myApps,
-                    adminApps = adminApps,
-                    pendingApps = pendingApprovalApps,
-                    devRequests = devRequests,
-                    createdDevCredentials = createdDevCredentials,
-                    isSaving = isAdminSaving,
-                    onSignInEmail = viewModel::signInWithEmail,
-                    onSendPasswordReset = viewModel::sendPasswordReset,
-                    onSubmitDevRequest = viewModel::submitDevRequest,
-                    onCreateDevAccount = { req, email, password, onDone ->
-                      viewModel.createDeveloperAccount(context, req, email, password, onDone)
-                    },
-                    onClearCreatedCredentials = viewModel::clearCreatedDevCredentials,
-                    onLoadSecureUrl = viewModel::loadSecureUrlForEdit,
-                    onSaveApp = viewModel::saveApp,
-                    onApproveApp = viewModel::approveApp,
-                    onRejectApp = viewModel::rejectApp,
-                    onDeleteApp = viewModel::deleteApp,
-                    onShowMessage = viewModel::showMessage,
-                  )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      val isWideScreen = maxWidth >= 600.dp && (maxWidth > maxHeight || maxWidth >= 840.dp)
+      val isExpandedSidebar = maxWidth >= 960.dp
+      val tabBottomPadding = if (isWideScreen) 24.dp else 112.dp
+
+      Scaffold(
+        containerColor = Color.Transparent,
+        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+        snackbarHost = {
+          SnackbarHost(
+            hostState = snackbarHostState,
+            modifier =
+              Modifier.navigationBarsPadding()
+                .padding(bottom = if (selectedDetailItem == null && !isWideScreen) 78.dp else 16.dp),
+          )
+        },
+      ) { _ ->
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+          AnimatedContent(
+            targetState = selectedDetailItem?.app?.id,
+            transitionSpec = {
+              (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                scaleIn(
+                  initialScale = 0.96f,
+                  animationSpec =
+                    spring(
+                      dampingRatio = Spring.DampingRatioLowBouncy,
+                      stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )) togetherWith
+                (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
+                  scaleOut(targetScale = 0.96f))
+            },
+            label = "detailTransition",
+          ) { detailId ->
+            val detailItem = detailId?.let { id -> allAppsList.firstOrNull { it.app.id == id } }
+            if (detailItem != null) {
+              AppDetailScreen(
+                item = detailItem,
+                isAdmin = isAdmin,
+                onBack = { selectedAppId = null },
+                onActionClick = { triggerActionWithNotificationCheck(detailItem) },
+                sharedTransitionScope = this@SharedTransitionLayout,
+                animatedVisibilityScope = this@AnimatedContent,
+              )
+            } else {
+              val activeScreen: @Composable (Modifier) -> Unit = { screenMod ->
+                when (selectedTab) {
+                  StoreTabRoutes.TODAY ->
+                    TodayScreen(
+                      appsState = appsState,
+                      isAdmin = isAdmin,
+                      isRefreshing = isRefreshing,
+                      onRefresh = viewModel::pullToRefresh,
+                      onAppClick = { selectedAppId = it.app.id },
+                      onActionClick = triggerActionWithNotificationCheck,
+                      sharedTransitionScope = this@SharedTransitionLayout,
+                      animatedVisibilityScope = this@AnimatedContent,
+                      bottomContentPadding = tabBottomPadding,
+                      modifier = screenMod,
+                    )
+                  StoreTabRoutes.APPS ->
+                    AppsScreen(
+                      appsState = appsState,
+                      isAdmin = isAdmin,
+                      selectedCategory = selectedCategory,
+                      onSelectCategory = viewModel::onCategorySelected,
+                      isRefreshing = isRefreshing,
+                      onRefresh = viewModel::pullToRefresh,
+                      onAppClick = { selectedAppId = it.app.id },
+                      onActionClick = triggerActionWithNotificationCheck,
+                      sharedTransitionScope = this@SharedTransitionLayout,
+                      animatedVisibilityScope = this@AnimatedContent,
+                      bottomContentPadding = tabBottomPadding,
+                      modifier = screenMod,
+                    )
+                  StoreTabRoutes.UPDATES ->
+                    UpdatesScreen(
+                      appsState = appsState,
+                      isAdmin = isAdmin,
+                      isRefreshing = isRefreshing,
+                      onRefresh = viewModel::pullToRefresh,
+                      onUpdateAll = viewModel::updateAllApps,
+                      onAppClick = { selectedAppId = it.app.id },
+                      onActionClick = triggerActionWithNotificationCheck,
+                      sharedTransitionScope = this@SharedTransitionLayout,
+                      animatedVisibilityScope = this@AnimatedContent,
+                      bottomContentPadding = tabBottomPadding,
+                      modifier = screenMod,
+                    )
+                  StoreTabRoutes.SEARCH ->
+                    SearchScreen(
+                      appsState = appsState,
+                      isAdmin = isAdmin,
+                      searchQuery = searchQuery,
+                      onSearchQueryChanged = viewModel::onSearchQueryChanged,
+                      onAppClick = { selectedAppId = it.app.id },
+                      onActionClick = triggerActionWithNotificationCheck,
+                      sharedTransitionScope = this@SharedTransitionLayout,
+                      animatedVisibilityScope = this@AnimatedContent,
+                      bottomContentPadding = tabBottomPadding,
+                      modifier = screenMod,
+                    )
+                  StoreTabRoutes.ACCOUNT ->
+                    AccountScreen(
+                      currentUser = currentUser,
+                      userRole = userRole,
+                      developerProfile = developerProfile,
+                      myApps = myApps,
+                      adminApps = adminApps,
+                      pendingApps = pendingApprovalApps,
+                      devRequests = devRequests,
+                      createdDevCredentials = createdDevCredentials,
+                      isSaving = isAdminSaving,
+                      onSignInEmail = viewModel::signInWithEmail,
+                      onSendPasswordReset = viewModel::sendPasswordReset,
+                      onSubmitDevRequest = viewModel::submitDevRequest,
+                      onCreateDevAccount = { req, email, password, onDone ->
+                        viewModel.createDeveloperAccount(context, req, email, password, onDone)
+                      },
+                      onClearCreatedCredentials = viewModel::clearCreatedDevCredentials,
+                      onLoadSecureUrl = viewModel::loadSecureUrlForEdit,
+                      onSaveApp = viewModel::saveApp,
+                      onApproveApp = viewModel::approveApp,
+                      onRejectApp = viewModel::rejectApp,
+                      onDeleteApp = viewModel::deleteApp,
+                      onShowMessage = viewModel::showMessage,
+                      bottomContentPadding = tabBottomPadding,
+                      modifier = screenMod,
+                    )
+                }
               }
 
-              FloatingLiquidTabBar(
-                tabs = tabs,
-                selectedRoute = selectedTab,
-                onSelectTab = { selectedTab = it },
-                modifier = Modifier.align(Alignment.BottomCenter),
-              )
+              if (isWideScreen) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                  FloatingLiquidNavigationRail(
+                    tabs = tabs,
+                    selectedRoute = selectedTab,
+                    onSelectTab = { selectedTab = it },
+                    expanded = isExpandedSidebar,
+                  )
+                  Box(
+                    modifier =
+                      Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                  ) {
+                    activeScreen(Modifier.fillMaxSize())
+                  }
+                }
+              } else {
+                Box(modifier = Modifier.fillMaxSize()) {
+                  activeScreen(Modifier.fillMaxSize())
+
+                  FloatingLiquidTabBar(
+                    tabs = tabs,
+                    selectedRoute = selectedTab,
+                    onSelectTab = { selectedTab = it },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                  )
+                }
+              }
             }
           }
         }

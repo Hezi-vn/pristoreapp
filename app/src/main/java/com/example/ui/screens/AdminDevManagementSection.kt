@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -71,12 +73,13 @@ fun LazyListScope.developerMyAppsSection(
   onAddApp: () -> Unit,
   onEditApp: (StoreApp) -> Unit,
   onDeleteApp: (StoreApp) -> Unit,
+  maxCardWidth: Dp = 640.dp,
 ) {
   item {
     LiquidGlassCard(
       shape = RoundedCornerShape(24.dp),
       elevated = true,
-      modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp).testTag("developer_section"),
+      modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth).testTag("developer_section"),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -117,7 +120,7 @@ fun LazyListScope.developerMyAppsSection(
     item {
       LiquidGlassCard(
         shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+        modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
       ) {
         Text(
           text = "Bạn chưa đăng ứng dụng nào. Nhấn \"Đăng app\" để gửi ứng dụng chờ Admin duyệt.",
@@ -131,7 +134,7 @@ fun LazyListScope.developerMyAppsSection(
       LiquidGlassCard(
         shape = RoundedCornerShape(20.dp),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+        modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
           Row(
@@ -225,6 +228,7 @@ fun LazyListScope.adminManagementSection(
   onApprovePending: (StoreApp) -> Unit,
   onRejectPending: (StoreApp) -> Unit,
   onCreateDevAccount: (DevRequest) -> Unit,
+  maxCardWidth: Dp = 640.dp,
 ) {
   val pendingRequestsCount = devRequests.count { it.status == "pending" }
 
@@ -232,7 +236,7 @@ fun LazyListScope.adminManagementSection(
     LiquidGlassCard(
       shape = RoundedCornerShape(24.dp),
       elevated = true,
-      modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp).testTag("admin_section"),
+      modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth).testTag("admin_section"),
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -341,7 +345,7 @@ fun LazyListScope.adminManagementSection(
         item {
           LiquidGlassCard(
             shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
           ) {
             Text(
               text = "Chưa có ứng dụng nào trong hệ thống.",
@@ -355,7 +359,7 @@ fun LazyListScope.adminManagementSection(
           LiquidGlassCard(
             shape = RoundedCornerShape(20.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -430,7 +434,7 @@ fun LazyListScope.adminManagementSection(
         item {
           LiquidGlassCard(
             shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
           ) {
             Text(
               text = "Không có ứng dụng nào đang chờ duyệt.",
@@ -443,7 +447,7 @@ fun LazyListScope.adminManagementSection(
         items(pendingApps, key = { "pending_${it.id}" }) { app ->
           LiquidGlassCard(
             shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
               Row(verticalAlignment = Alignment.CenterVertically) {
@@ -539,7 +543,7 @@ fun LazyListScope.adminManagementSection(
         item {
           LiquidGlassCard(
             shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
           ) {
             Text(
               text = "Chưa có yêu cầu làm nhà phát triển nào.",
@@ -553,7 +557,7 @@ fun LazyListScope.adminManagementSection(
           val isProcessed = req.status != "pending"
           LiquidGlassCard(
             shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
               Row(

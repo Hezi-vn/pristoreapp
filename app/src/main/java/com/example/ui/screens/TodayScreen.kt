@@ -5,7 +5,10 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppWithStatus
 import com.example.data.model.UiState
@@ -44,6 +48,7 @@ fun TodayScreen(
   sharedTransitionScope: SharedTransitionScope,
   animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier = Modifier,
+  bottomContentPadding: Dp = 112.dp,
 ) {
   val todayText =
     SimpleDateFormat("EEEE, d 'tháng' M", Locale.forLanguageTag("vi-VN")).format(Date())
@@ -53,87 +58,151 @@ fun TodayScreen(
     onRefresh = onRefresh,
     modifier = modifier.fillMaxSize(),
   ) {
-    LazyColumn(
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      item {
-        StoreScreenHeader(
-          title = "Hôm nay",
-          subtitle = todayText,
-          modifier = Modifier.widthIn(max = 640.dp),
-        )
-      }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      val isWide = maxWidth >= 560.dp
+      val maxContentWidth = if (isWide) 1200.dp else 640.dp
+      val gridColumns =
+        when {
+          maxWidth >= 980.dp -> 3
+          maxWidth >= 560.dp -> 2
+          else -> 1
+        }
+      val featuredColumns = if (maxWidth >= 560.dp) 2 else 1
 
-      when (appsState) {
-        UiState.Loading -> {
-          item {
-            Box(
-              modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              CircularProgressIndicator()
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        item {
+          StoreScreenHeader(
+            title = "Hôm nay",
+            subtitle = todayText,
+            modifier = Modifier.widthIn(max = maxContentWidth),
+          )
+        }
+
+        when (appsState) {
+          UiState.Loading -> {
+            item {
+              Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                CircularProgressIndicator()
+              }
             }
           }
-        }
-        is UiState.Error -> {
-          item {
-            EmptyGlassState(
-              title = "Không thể tải cửa hàng",
-              message = appsState.message,
-              onRetry = onRefresh,
-              modifier = Modifier.widthIn(max = 640.dp),
-            )
-          }
-        }
-        is UiState.Success -> {
-          val allApps = appsState.data
-          if (allApps.isEmpty()) {
+          is UiState.Error -> {
             item {
               EmptyGlassState(
-                title = "Chưa có ứng dụng nào",
-                message = "Quản trị viên chưa đăng ứng dụng lên PriStore. Kéo xuống để làm mới.",
-                modifier = Modifier.widthIn(max = 640.dp),
+                title = "Không thể tải cửa hàng",
+                message = appsState.message,
+                onRetry = onRefresh,
+                modifier = Modifier.widthIn(max = maxContentWidth),
               )
             }
-          } else {
-            val featured = allApps.filter { it.app.noiBat }.ifEmpty { allApps.take(2) }
-            val recent = allApps.filterNot { item -> featured.any { it.app.id == item.app.id } }
-
-            items(featured, key = { "featured_${it.app.id}" }) { item ->
-              FeaturedAppCard(
-                item = item,
-                isAdmin = isAdmin,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                onCardClick = { onAppClick(item) },
-                onActionClick = { onActionClick(item) },
-                modifier = Modifier.widthIn(max = 640.dp),
-              )
-            }
-
-            if (recent.isNotEmpty()) {
+          }
+          is UiState.Success -> {
+            val allApps = appsState.data
+            if (allApps.isEmpty()) {
               item {
-                Text(
-                  text = "Mới phát hành & cập nhật",
-                  style = MaterialTheme.typography.titleLarge,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.onBackground,
-                  modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp).padding(top = 6.dp),
+                EmptyGlassState(
+                  title = "Chưa có ứng dụng nào",
+                  message = "Quản trị viên chưa đăng ứng dụng lên PriStore. Kéo xuống để làm mới.",
+                  modifier = Modifier.widthIn(max = maxContentWidth),
                 )
               }
-              items(recent, key = { "recent_${it.app.id}" }) { item ->
-                StoreAppRowCard(
-                  item = item,
-                  isAdmin = isAdmin,
-                  sharedTransitionScope = sharedTransitionScope,
-                  animatedVisibilityScope = animatedVisibilityScope,
-                  onClick = { onAppClick(item) },
-                  onActionClick = { onActionClick(item) },
-                  modifier = Modifier.widthIn(max = 640.dp),
-                )
+            } else {
+              val featured = allApps.filter { it.app.noiBat }.ifEmpty { allApps.take(2) }
+              val recent = allApps.filterNot { item -> featured.any { it.app.id == item.app.id } }
+
+              if (featuredColumns == 1) {
+                items(featured, key = { "featured_${it.app.id}" }) { item ->
+                  FeaturedAppCard(
+                    item = item,
+                    isAdmin = isAdmin,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    onCardClick = { onAppClick(item) },
+                    onActionClick = { onActionClick(item) },
+                    modifier = Modifier.widthIn(max = maxContentWidth),
+                  )
+                }
+              } else {
+                val featuredRows = featured.chunked(featuredColumns)
+                items(featuredRows, key = { row -> "featured_row_${row.joinToString("_") { it.app.id }}" }) { row ->
+                  Row(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                  ) {
+                    row.forEach { item ->
+                      FeaturedAppCard(
+                        item = item,
+                        isAdmin = isAdmin,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        onCardClick = { onAppClick(item) },
+                        onActionClick = { onActionClick(item) },
+                        heroHeight = 250.dp,
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                    repeat(featuredColumns - row.size) {
+                      Spacer(Modifier.weight(1f))
+                    }
+                  }
+                }
+              }
+
+              if (recent.isNotEmpty()) {
+                item {
+                  Text(
+                    text = "Mới phát hành & cập nhật",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier =
+                      Modifier.fillMaxWidth().widthIn(max = maxContentWidth).padding(top = 6.dp),
+                  )
+                }
+                if (gridColumns == 1) {
+                  items(recent, key = { "recent_${it.app.id}" }) { item ->
+                    StoreAppRowCard(
+                      item = item,
+                      isAdmin = isAdmin,
+                      sharedTransitionScope = sharedTransitionScope,
+                      animatedVisibilityScope = animatedVisibilityScope,
+                      onClick = { onAppClick(item) },
+                      onActionClick = { onActionClick(item) },
+                      modifier = Modifier.widthIn(max = maxContentWidth),
+                    )
+                  }
+                } else {
+                  val recentRows = recent.chunked(gridColumns)
+                  items(recentRows, key = { row -> "recent_row_${row.joinToString("_") { it.app.id }}" }) { row ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                      horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                      row.forEach { item ->
+                        StoreAppRowCard(
+                          item = item,
+                          isAdmin = isAdmin,
+                          sharedTransitionScope = sharedTransitionScope,
+                          animatedVisibilityScope = animatedVisibilityScope,
+                          onClick = { onAppClick(item) },
+                          onActionClick = { onActionClick(item) },
+                          modifier = Modifier.weight(1f),
+                        )
+                      }
+                      repeat(gridColumns - row.size) {
+                        Spacer(Modifier.weight(1f))
+                      }
+                    }
+                  }
+                }
               }
             }
           }

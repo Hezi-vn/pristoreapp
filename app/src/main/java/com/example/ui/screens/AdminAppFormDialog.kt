@@ -1,15 +1,19 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,12 +90,19 @@ fun AdminAppFormDialog(
     onDismissRequest = { if (!isSaving) onDismiss() },
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
-    Surface(
-      shape = RoundedCornerShape(28.dp),
-      color = MaterialTheme.colorScheme.surface,
-      tonalElevation = 8.dp,
-      modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(max = 720.dp),
+    BoxWithConstraints(
+      modifier = Modifier.fillMaxSize().padding(16.dp),
+      contentAlignment = Alignment.Center,
     ) {
+      Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+        modifier =
+          Modifier.widthIn(max = 660.dp)
+            .fillMaxWidth()
+            .heightIn(max = (maxHeight * 0.94f).coerceAtMost(720.dp)),
+      ) {
       Column(modifier = Modifier.padding(20.dp)) {
         Text(
           text = if (isEdit) "Chỉnh sửa ứng dụng" else "Thêm ứng dụng mới",
@@ -367,6 +378,7 @@ fun AdminAppFormDialog(
             }
           }
         }
+      }
       }
     }
   }

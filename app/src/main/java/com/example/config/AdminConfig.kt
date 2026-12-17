@@ -6,7 +6,7 @@ package com.example.config
  * (Email/Mật khẩu) và cập nhật trùng khớp trong firestore.rules.
  */
 object AdminConfig {
-  const val ADMIN_UID = "REPLACE_WITH_YOUR_ADMIN_UID"
+  const val ADMIN_UID = "mn9nWtT4gcX61XTcfILdM7TGDtw1"
 
   fun isConfigured(): Boolean =
     ADMIN_UID.isNotBlank() && ADMIN_UID != "REPLACE_WITH_YOUR_ADMIN_UID"

@@ -6,10 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,9 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.config.AdminConfig
@@ -77,6 +82,7 @@ import com.example.data.model.StoreApp
 import com.example.data.model.UserRole
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.StoreScreenHeader
+import com.example.ui.theme.LiquidGlassPalette
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.UpdateBadgeRed
 import com.google.firebase.auth.FirebaseUser
@@ -106,6 +112,7 @@ fun AccountScreen(
   onDeleteApp: (StoreApp) -> Unit,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
+  bottomContentPadding: Dp = 112.dp,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -146,402 +153,241 @@ fun AccountScreen(
     }
   }
 
-  LazyColumn(
-    modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    item {
-      StoreScreenHeader(
-        title = "Tài khoản",
-        subtitle =
-          when (userRole) {
-            UserRole.ADMIN -> "Quản trị viên PriStore"
-            UserRole.DEVELOPER -> "Nhà phát triển PriStore"
-            UserRole.USER -> "Hồ sơ & Đăng ký"
+  val roleSubtitle =
+    when (userRole) {
+      UserRole.ADMIN -> "Quản trị viên PriStore"
+      UserRole.DEVELOPER -> "Nhà phát triển PriStore"
+      UserRole.USER -> "Hồ sơ & Đăng ký"
+    }
+
+  val profileCardContent: @Composable (Modifier) -> Unit = { cardMod ->
+    AccountProfileCard(
+      currentUser = currentUser,
+      userRole = userRole,
+      developerProfile = developerProfile,
+      palette = palette,
+      isGoogleLoading = isGoogleLoading,
+      showEmailLoginForm = showEmailLoginForm,
+      loginEmail = loginEmail,
+      loginPassword = loginPassword,
+      passwordVisible = passwordVisible,
+      emailLoginLoading = emailLoginLoading,
+      emailLoginError = emailLoginError,
+      onToggleEmailForm = { showEmailLoginForm = !showEmailLoginForm },
+      onLoginEmailChange = { loginEmail = it },
+      onLoginPasswordChange = { loginPassword = it },
+      onTogglePasswordVisibility = { passwordVisible = !passwordVisible },
+      onGoogleSignIn = {
+        isGoogleLoading = true
+        AuthManager.signInWithGoogle(
+          context = context,
+          scope = scope,
+          onSuccess = {
+            isGoogleLoading = false
+            onShowMessage("Đăng nhập Google thành công.")
           },
-        modifier = Modifier.widthIn(max = 640.dp),
-      )
-    }
-
-    // Profile & Auth Card
-    item {
-      LiquidGlassCard(
-        shape = RoundedCornerShape(26.dp),
-        elevated = true,
-        modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
-      ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-              painter = painterResource(id = R.drawable.ic_pristore_logo),
-              contentDescription = "Logo PriStore",
-              contentScale = ContentScale.Crop,
-              modifier =
-                Modifier.size(58.dp)
-                  .clip(RoundedCornerShape(16.dp))
-                  .border(1.dp, palette.glassBorderTop, RoundedCornerShape(16.dp)),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              if (currentUser == null) {
-                Text(
-                  text = "Chế độ khách",
-                  style = MaterialTheme.typography.titleLarge,
-                  fontWeight = FontWeight.Bold,
-                )
-                Text(
-                  text = "Bạn có thể xem và tải ứng dụng tự do mà không cần đăng nhập.",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              } else {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Text(
-                    text =
-                      developerProfile?.name?.ifBlank { null }
-                        ?: currentUser.displayName?.ifBlank { null }
-                        ?: "Thành viên PriStore",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                  )
-                  if (userRole != UserRole.USER) {
-                    Box(
-                      modifier =
-                        Modifier.clip(CircleShape)
-                          .background(palette.accentBlue.copy(alpha = 0.16f))
-                          .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                      Text(
-                        text = if (userRole == UserRole.ADMIN) "Admin" else "Developer",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.accentBlue,
-                        fontWeight = FontWeight.Bold,
-                      )
-                    }
-                  }
-                }
-                Text(
-                  text = currentUser.email ?: currentUser.uid,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
+          onCancelled = { isGoogleLoading = false },
+          onError = { msg ->
+            isGoogleLoading = false
+            onShowMessage(msg)
+          },
+        )
+      },
+      onForgotPassword = {
+        if (loginEmail.isBlank() || !loginEmail.contains("@")) {
+          emailLoginError = "Hãy nhập email của bạn để nhận liên kết đặt lại mật khẩu."
+        } else {
+          emailLoginError = null
+          onSendPasswordReset(loginEmail) { ok, msg ->
+            if (!ok) emailLoginError = msg
           }
-
-          Spacer(Modifier.height(16.dp))
-
-          if (currentUser == null) {
-            Button(
-              onClick = {
-                isGoogleLoading = true
-                AuthManager.signInWithGoogle(
-                  context = context,
-                  scope = scope,
-                  onSuccess = {
-                    isGoogleLoading = false
-                    onShowMessage("Đăng nhập Google thành công.")
-                  },
-                  onCancelled = { isGoogleLoading = false },
-                  onError = { msg ->
-                    isGoogleLoading = false
-                    onShowMessage(msg)
-                  },
-                )
-              },
-              enabled = !isGoogleLoading,
-              shape = CircleShape,
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_signin_button"),
-            ) {
-              if (isGoogleLoading) {
-                CircularProgressIndicator(
-                  modifier = Modifier.size(20.dp),
-                  strokeWidth = 2.dp,
-                  color = Color.White,
-                )
-              } else {
-                Icon(
-                  imageVector = Icons.Rounded.Person,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Đăng nhập bằng Google", fontWeight = FontWeight.Bold)
-              }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            OutlinedButton(
-              onClick = { showEmailLoginForm = !showEmailLoginForm },
-              shape = CircleShape,
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("toggle_admin_login"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.AdminPanelSettings,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(Modifier.width(8.dp))
-              Text("Đăng nhập Nhà phát triển / Admin")
-              Spacer(Modifier.width(4.dp))
-              Icon(
-                imageVector =
-                  if (showEmailLoginForm) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = null,
-              )
-            }
-
-            AnimatedVisibility(visible = showEmailLoginForm) {
-              Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                OutlinedTextField(
-                  value = loginEmail,
-                  onValueChange = { loginEmail = it },
-                  label = { Text("Email (Admin / Nhà phát triển)") },
-                  singleLine = true,
-                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                  modifier = Modifier.fillMaxWidth().testTag("admin_email_input"),
-                )
-                OutlinedTextField(
-                  value = loginPassword,
-                  onValueChange = { loginPassword = it },
-                  label = { Text("Mật khẩu") },
-                  singleLine = true,
-                  visualTransformation =
-                    if (passwordVisible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
-                  trailingIcon = {
-                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                      Icon(
-                        imageVector =
-                          if (passwordVisible) Icons.Rounded.VisibilityOff
-                          else Icons.Rounded.Visibility,
-                        contentDescription = "Hiện hoặc ẩn mật khẩu",
-                      )
-                    }
-                  },
-                  modifier = Modifier.fillMaxWidth().testTag("admin_password_input"),
-                )
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.End,
-                ) {
-                  TextButton(
-                    onClick = {
-                      if (loginEmail.isBlank() || !loginEmail.contains("@")) {
-                        emailLoginError = "Hãy nhập email của bạn để nhận liên kết đặt lại mật khẩu."
-                      } else {
-                        emailLoginError = null
-                        onSendPasswordReset(loginEmail) { ok, msg ->
-                          if (!ok) emailLoginError = msg
-                        }
-                      }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("forgot_password_button"),
-                  ) {
-                    Text("Quên mật khẩu?")
-                  }
-                }
-                if (emailLoginError != null) {
-                  Text(
-                    text = emailLoginError!!,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                  )
-                }
-                Button(
-                  onClick = {
-                    emailLoginLoading = true
-                    emailLoginError = null
-                    onSignInEmail(loginEmail, loginPassword) { ok, errMsg ->
-                      emailLoginLoading = false
-                      if (ok) {
-                        loginPassword = ""
-                        showEmailLoginForm = false
-                      } else {
-                        emailLoginError = errMsg
-                      }
-                    }
-                  },
-                  enabled = !emailLoginLoading,
-                  shape = CircleShape,
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_login_submit"),
-                ) {
-                  if (emailLoginLoading) {
-                    CircularProgressIndicator(
-                      modifier = Modifier.size(20.dp),
-                      strokeWidth = 2.dp,
-                      color = Color.White,
-                    )
-                  } else {
-                    Text("Đăng nhập", fontWeight = FontWeight.Bold)
-                  }
-                }
-              }
-            }
+        }
+      },
+      onEmailSignIn = {
+        emailLoginLoading = true
+        emailLoginError = null
+        onSignInEmail(loginEmail, loginPassword) { ok, errMsg ->
+          emailLoginLoading = false
+          if (ok) {
+            loginPassword = ""
+            showEmailLoginForm = false
           } else {
-            Row(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clip(RoundedCornerShape(14.dp))
-                  .background(palette.pillTrack)
-                  .padding(horizontal = 12.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = "UID: ${currentUser.uid}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-              )
-              IconButton(
-                onClick = {
-                  clipboard.setText(AnnotatedString(currentUser.uid))
-                  onShowMessage("Đã sao chép UID")
-                },
-                modifier = Modifier.testTag("copy_uid_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.ContentCopy,
-                  contentDescription = "Sao chép UID",
-                  modifier = Modifier.size(18.dp),
-                )
-              }
-            }
-
-            if (userRole == UserRole.USER && !AdminConfig.isConfigured()) {
-              Spacer(Modifier.height(8.dp))
-              Text(
-                text =
-                  "Chưa kích hoạt ADMIN_UID: nếu đây là tài khoản quản trị, hãy sao chép UID ở trên để cập nhật AdminConfig.kt & firestore.rules nhằm mở quyền Đăng app.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-              )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            OutlinedButton(
-              onClick = {
-                AuthManager.signOut(context, scope) {
-                  onShowMessage("Đã đăng xuất.")
-                }
-              },
-              shape = CircleShape,
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button"),
-            ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(Modifier.width(8.dp))
-              Text("Đăng xuất")
-            }
+            emailLoginError = errMsg
           }
         }
-      }
-    }
+      },
+      onCopyUid = { uid ->
+        clipboard.setText(AnnotatedString(uid))
+        onShowMessage("Đã sao chép UID")
+      },
+      onSignOut = {
+        AuthManager.signOut(context, scope) {
+          onShowMessage("Đã đăng xuất.")
+        }
+      },
+      modifier = cardMod,
+    )
+  }
 
-    // Mục "Trở thành nhà phát triển" cho người dùng thường / khách (không cần đăng nhập)
-    if (userRole == UserRole.USER) {
-      item {
-        LiquidGlassCard(
-          shape = RoundedCornerShape(24.dp),
-          modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val isWideLayout = maxWidth >= 620.dp
+
+    if (isWideLayout) {
+      Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        StoreScreenHeader(
+          title = "Tài khoản",
+          subtitle = roleSubtitle,
+          modifier = Modifier.fillMaxWidth().widthIn(max = 1200.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+          modifier = Modifier.weight(1f).fillMaxWidth().widthIn(max = 1200.dp),
+          horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-          Column(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.Code,
-                contentDescription = null,
-                tint = palette.accentBlue,
-                modifier = Modifier.size(28.dp),
-              )
-              Spacer(Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "Trở thành nhà phát triển",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                )
-                Text(
-                  text = "Đăng ký tài khoản để gửi và phát hành ứng dụng của bạn trên PriStore.",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+          Column(
+            modifier =
+              Modifier.weight(0.42f)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = bottomContentPadding),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            profileCardContent(Modifier.fillMaxWidth())
+          }
+
+          LazyColumn(
+            modifier = Modifier.weight(0.58f).fillMaxHeight(),
+            contentPadding = PaddingValues(bottom = bottomContentPadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            if (userRole == UserRole.USER) {
+              item {
+                BecomeDeveloperCard(
+                  palette = palette,
+                  onBecomeDeveloperClick = { showDevRequestDialog = true },
+                  modifier = Modifier.fillMaxWidth(),
                 )
               }
             }
-            Spacer(Modifier.height(12.dp))
-            Button(
-              onClick = { showDevRequestDialog = true },
-              shape = CircleShape,
-              modifier =
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("become_developer_button"),
-            ) {
-              Text("Gửi đơn đăng ký ngay", fontWeight = FontWeight.Bold)
+
+            if (userRole == UserRole.DEVELOPER) {
+              developerMyAppsSection(
+                developerProfile = developerProfile,
+                myApps = myApps,
+                palette = palette,
+                onAddApp = {
+                  editingApp = null
+                  showAppForm = true
+                },
+                onEditApp = { app ->
+                  editingApp = app
+                  showAppForm = true
+                },
+                onDeleteApp = { pendingDeleteApp = it },
+                maxCardWidth = 1200.dp,
+              )
+            }
+
+            if (userRole == UserRole.ADMIN) {
+              adminManagementSection(
+                selectedTab = adminSubTab,
+                onSelectTab = { adminSubTab = it },
+                allApps = adminApps,
+                pendingApps = pendingApps,
+                devRequests = devRequests,
+                palette = palette,
+                onAddApp = {
+                  editingApp = null
+                  showAppForm = true
+                },
+                onEditApp = { app ->
+                  editingApp = app
+                  showAppForm = true
+                },
+                onDeleteApp = { pendingDeleteApp = it },
+                onInspectPending = { inspectingPendingApp = it },
+                onApprovePending = onApproveApp,
+                onRejectPending = { rejectingApp = it },
+                onCreateDevAccount = { creatingDevForRequest = it },
+                maxCardWidth = 1200.dp,
+              )
             }
           }
         }
       }
-    }
+    } else {
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        item {
+          StoreScreenHeader(
+            title = "Tài khoản",
+            subtitle = roleSubtitle,
+            modifier = Modifier.widthIn(max = 640.dp),
+          )
+        }
 
-    // Khu vực Nhà phát triển
-    if (userRole == UserRole.DEVELOPER) {
-      developerMyAppsSection(
-        developerProfile = developerProfile,
-        myApps = myApps,
-        palette = palette,
-        onAddApp = {
-          editingApp = null
-          showAppForm = true
-        },
-        onEditApp = { app ->
-          editingApp = app
-          showAppForm = true
-        },
-        onDeleteApp = { pendingDeleteApp = it },
-      )
-    }
+        item {
+          profileCardContent(Modifier.fillMaxWidth().widthIn(max = 640.dp))
+        }
 
-    // Khu vực Admin
-    if (userRole == UserRole.ADMIN) {
-      adminManagementSection(
-        selectedTab = adminSubTab,
-        onSelectTab = { adminSubTab = it },
-        allApps = adminApps,
-        pendingApps = pendingApps,
-        devRequests = devRequests,
-        palette = palette,
-        onAddApp = {
-          editingApp = null
-          showAppForm = true
-        },
-        onEditApp = { app ->
-          editingApp = app
-          showAppForm = true
-        },
-        onDeleteApp = { pendingDeleteApp = it },
-        onInspectPending = { inspectingPendingApp = it },
-        onApprovePending = onApproveApp,
-        onRejectPending = { rejectingApp = it },
-        onCreateDevAccount = { creatingDevForRequest = it },
-      )
+        if (userRole == UserRole.USER) {
+          item {
+            BecomeDeveloperCard(
+              palette = palette,
+              onBecomeDeveloperClick = { showDevRequestDialog = true },
+              modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            )
+          }
+        }
+
+        if (userRole == UserRole.DEVELOPER) {
+          developerMyAppsSection(
+            developerProfile = developerProfile,
+            myApps = myApps,
+            palette = palette,
+            onAddApp = {
+              editingApp = null
+              showAppForm = true
+            },
+            onEditApp = { app ->
+              editingApp = app
+              showAppForm = true
+            },
+            onDeleteApp = { pendingDeleteApp = it },
+          )
+        }
+
+        if (userRole == UserRole.ADMIN) {
+          adminManagementSection(
+            selectedTab = adminSubTab,
+            onSelectTab = { adminSubTab = it },
+            allApps = adminApps,
+            pendingApps = pendingApps,
+            devRequests = devRequests,
+            palette = palette,
+            onAddApp = {
+              editingApp = null
+              showAppForm = true
+            },
+            onEditApp = { app ->
+              editingApp = app
+              showAppForm = true
+            },
+            onDeleteApp = { pendingDeleteApp = it },
+            onInspectPending = { inspectingPendingApp = it },
+            onApprovePending = onApproveApp,
+            onRejectPending = { rejectingApp = it },
+            onCreateDevAccount = { creatingDevForRequest = it },
+          )
+        }
+      }
     }
   }
 
@@ -663,5 +509,322 @@ fun AccountScreen(
         }
       },
     )
+  }
+}
+
+@Composable
+private fun AccountProfileCard(
+  currentUser: FirebaseUser?,
+  userRole: UserRole,
+  developerProfile: DeveloperProfile?,
+  palette: LiquidGlassPalette,
+  isGoogleLoading: Boolean,
+  showEmailLoginForm: Boolean,
+  loginEmail: String,
+  loginPassword: String,
+  passwordVisible: Boolean,
+  emailLoginLoading: Boolean,
+  emailLoginError: String?,
+  onToggleEmailForm: () -> Unit,
+  onLoginEmailChange: (String) -> Unit,
+  onLoginPasswordChange: (String) -> Unit,
+  onTogglePasswordVisibility: () -> Unit,
+  onGoogleSignIn: () -> Unit,
+  onForgotPassword: () -> Unit,
+  onEmailSignIn: () -> Unit,
+  onCopyUid: (String) -> Unit,
+  onSignOut: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  LiquidGlassCard(
+    shape = RoundedCornerShape(26.dp),
+    elevated = true,
+    modifier = modifier,
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(
+          painter = painterResource(id = R.drawable.ic_pristore_logo),
+          contentDescription = "Logo PriStore",
+          contentScale = ContentScale.Crop,
+          modifier =
+            Modifier.size(58.dp)
+              .clip(RoundedCornerShape(16.dp))
+              .border(1.dp, palette.glassBorderTop, RoundedCornerShape(16.dp)),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          if (currentUser == null) {
+            Text(
+              text = "Chế độ khách",
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "Bạn có thể xem và tải ứng dụng tự do mà không cần đăng nhập.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text =
+                  developerProfile?.name?.ifBlank { null }
+                    ?: currentUser.displayName?.ifBlank { null }
+                    ?: "Thành viên PriStore",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+              )
+              if (userRole != UserRole.USER) {
+                Box(
+                  modifier =
+                    Modifier.clip(CircleShape)
+                      .background(palette.accentBlue.copy(alpha = 0.16f))
+                      .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                  Text(
+                    text = if (userRole == UserRole.ADMIN) "Admin" else "Developer",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentBlue,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+            }
+            Text(
+              text = currentUser.email ?: currentUser.uid,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+
+      Spacer(Modifier.height(16.dp))
+
+      if (currentUser == null) {
+        Button(
+          onClick = onGoogleSignIn,
+          enabled = !isGoogleLoading,
+          shape = CircleShape,
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_signin_button"),
+        ) {
+          if (isGoogleLoading) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(20.dp),
+              strokeWidth = 2.dp,
+              color = Color.White,
+            )
+          } else {
+            Icon(
+              imageVector = Icons.Rounded.Person,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Đăng nhập bằng Google", fontWeight = FontWeight.Bold)
+          }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedButton(
+          onClick = onToggleEmailForm,
+          shape = CircleShape,
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("toggle_admin_login"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AdminPanelSettings,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(Modifier.width(8.dp))
+          Text("Đăng nhập Nhà phát triển / Admin")
+          Spacer(Modifier.width(4.dp))
+          Icon(
+            imageVector =
+              if (showEmailLoginForm) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            contentDescription = null,
+          )
+        }
+
+        AnimatedVisibility(visible = showEmailLoginForm) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            OutlinedTextField(
+              value = loginEmail,
+              onValueChange = onLoginEmailChange,
+              label = { Text("Email (Admin / Nhà phát triển)") },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+              modifier = Modifier.fillMaxWidth().testTag("admin_email_input"),
+            )
+            OutlinedTextField(
+              value = loginPassword,
+              onValueChange = onLoginPasswordChange,
+              label = { Text("Mật khẩu") },
+              singleLine = true,
+              visualTransformation =
+                if (passwordVisible) VisualTransformation.None
+                else PasswordVisualTransformation(),
+              trailingIcon = {
+                IconButton(onClick = onTogglePasswordVisibility) {
+                  Icon(
+                    imageVector =
+                      if (passwordVisible) Icons.Rounded.VisibilityOff
+                      else Icons.Rounded.Visibility,
+                    contentDescription = "Hiện hoặc ẩn mật khẩu",
+                  )
+                }
+              },
+              modifier = Modifier.fillMaxWidth().testTag("admin_password_input"),
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.End,
+            ) {
+              TextButton(
+                onClick = onForgotPassword,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("forgot_password_button"),
+              ) {
+                Text("Quên mật khẩu?")
+              }
+            }
+            if (emailLoginError != null) {
+              Text(
+                text = emailLoginError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
+            Button(
+              onClick = onEmailSignIn,
+              enabled = !emailLoginLoading,
+              shape = CircleShape,
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_login_submit"),
+            ) {
+              if (emailLoginLoading) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(20.dp),
+                  strokeWidth = 2.dp,
+                  color = Color.White,
+                )
+              } else {
+                Text("Đăng nhập", fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+        }
+      } else {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(palette.pillTrack)
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "UID: ${currentUser.uid}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          IconButton(
+            onClick = { onCopyUid(currentUser.uid) },
+            modifier = Modifier.testTag("copy_uid_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ContentCopy,
+              contentDescription = "Sao chép UID",
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+
+        if (userRole == UserRole.USER && !AdminConfig.isConfigured()) {
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text =
+              "Chưa kích hoạt ADMIN_UID: nếu đây là tài khoản quản trị, hãy sao chép UID ở trên để cập nhật AdminConfig.kt & firestore.rules nhằm mở quyền Đăng app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedButton(
+          onClick = onSignOut,
+          shape = CircleShape,
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.Logout,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(Modifier.width(8.dp))
+          Text("Đăng xuất")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun BecomeDeveloperCard(
+  palette: LiquidGlassPalette,
+  onBecomeDeveloperClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  LiquidGlassCard(
+    shape = RoundedCornerShape(24.dp),
+    modifier = modifier,
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+          imageVector = Icons.Rounded.Code,
+          contentDescription = null,
+          tint = palette.accentBlue,
+          modifier = Modifier.size(28.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Trở thành nhà phát triển",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "Đăng ký tài khoản để gửi và phát hành ứng dụng của bạn trên PriStore.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      Spacer(Modifier.height(12.dp))
+      Button(
+        onClick = onBecomeDeveloperClick,
+        shape = CircleShape,
+        modifier =
+          Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("become_developer_button"),
+      ) {
+        Text("Gửi đơn đăng ký ngay", fontWeight = FontWeight.Bold)
+      }
+    }
   }
 }

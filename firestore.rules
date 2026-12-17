@@ -25,7 +25,7 @@ service cloud.firestore {
 
     // Thay thế chuỗi bên dưới bằng UID thực tế của tài khoản Admin (khớp với AdminConfig.ADMIN_UID)
     function isAdmin() {
-      return isSignedIn() && request.auth.uid == 'REPLACE_WITH_YOUR_ADMIN_UID';
+      return isSignedIn() && request.auth.uid == 'mn9nWtT4gcX61XTcfILdM7TGDtw1';
     }
 
     function isDeveloper() {

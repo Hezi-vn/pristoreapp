@@ -103,6 +103,7 @@ fun FeaturedAppCard(
   onCardClick: () -> Unit,
   onActionClick: () -> Unit,
   modifier: Modifier = Modifier,
+  heroHeight: androidx.compose.ui.unit.Dp = 340.dp,
 ) {
   val palette = LocalLiquidGlassPalette.current
   val app = item.app
@@ -124,7 +125,7 @@ fun FeaturedAppCard(
             animatedVisibilityScope = animatedVisibilityScope,
           ),
     ) {
-      Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
+      Box(modifier = Modifier.fillMaxWidth().height(heroHeight)) {
         if (heroImage.isNotBlank()) {
           AsyncImage(
             model = heroImage,

@@ -17,16 +17,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Lock
@@ -718,6 +727,243 @@ fun FloatingLiquidTabBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun FloatingLiquidNavigationRail(
+  tabs: List<StoreTabItem>,
+  selectedRoute: String,
+  onSelectTab: (String) -> Unit,
+  expanded: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalLiquidGlassPalette.current
+  val borderGradient =
+    remember(palette.glassBorderTop, palette.glassBorderBottom) {
+      Brush.verticalGradient(
+        colors = listOf(palette.glassBorderTop, palette.glassBorderBottom),
+      )
+    }
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxHeight()
+        .windowInsetsPadding(
+          WindowInsets.safeDrawing.only(
+            WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom
+          )
+        )
+        .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Surface(
+      shape = RoundedCornerShape(28.dp),
+      color = palette.glassFillElevated,
+      shadowElevation = 16.dp,
+      border = BorderStroke(width = 1.dp, brush = borderGradient),
+      modifier = Modifier.fillMaxHeight().width(if (expanded) 204.dp else 88.dp),
+    ) {
+      Column(
+        modifier =
+          Modifier.fillMaxSize()
+            .drawWithCache {
+              val h = size.height
+              if (size.width <= 1f || h <= 1f) {
+                onDrawBehind {}
+              } else {
+                val sheen =
+                  Brush.verticalGradient(
+                    colors = listOf(palette.specularSheen, Color.Transparent),
+                    startY = 0f,
+                    endY = h * 0.4f,
+                  )
+                onDrawBehind { drawRect(brush = sheen) }
+              }
+            }
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        if (expanded) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier.size(34.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(palette.accentBlue.copy(alpha = 0.16f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Apps,
+                contentDescription = null,
+                tint = palette.accentBlue,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+            Text(
+              text = "PriStore",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
+          }
+          Spacer(Modifier.height(4.dp))
+        }
+
+        tabs.forEach { tab ->
+          val selected = tab.route == selectedRoute
+          val interactionSource = remember { MutableInteractionSource() }
+          val scale by
+            animateFloatAsState(
+              targetValue = if (selected) 1.02f else 0.98f,
+              animationSpec =
+                spring(
+                  dampingRatio = Spring.DampingRatioLowBouncy,
+                  stiffness = Spring.StiffnessMediumLow,
+                ),
+              label = "railScale",
+            )
+          val pillColor by
+            animateColorAsState(
+              targetValue = if (selected) palette.pillTrack else Color.Transparent,
+              label = "railPillColor",
+            )
+          val tint by
+            animateColorAsState(
+              targetValue =
+                if (selected) palette.accentBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+              label = "railTint",
+            )
+
+          if (expanded) {
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .testTag("tab_${tab.route}")
+                  .height(48.dp)
+                  .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                  }
+                  .clip(CircleShape)
+                  .background(pillColor)
+                  .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(color = palette.accentBlue),
+                    onClick = { onSelectTab(tab.route) },
+                  )
+                  .padding(horizontal = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                contentDescription = tab.label,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+              )
+              Spacer(Modifier.width(12.dp))
+              Text(
+                text = tab.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+              if (tab.badgeCount > 0) {
+                Box(
+                  modifier =
+                    Modifier.size(20.dp)
+                      .clip(CircleShape)
+                      .background(UpdateBadgeRed)
+                      .border(1.dp, Color.White, CircleShape),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = if (tab.badgeCount > 99) "99" else tab.badgeCount.toString(),
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          } else {
+            Box(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .testTag("tab_${tab.route}")
+                  .height(54.dp)
+                  .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                  }
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(pillColor)
+                  .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(color = palette.accentBlue),
+                    onClick = { onSelectTab(tab.route) },
+                  )
+                  .padding(horizontal = 4.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+              ) {
+                Box(contentAlignment = Alignment.TopEnd) {
+                  Icon(
+                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    contentDescription = tab.label,
+                    tint = tint,
+                    modifier = Modifier.size(22.dp),
+                  )
+                  if (tab.badgeCount > 0) {
+                    Box(
+                      modifier =
+                        Modifier.offset(x = 7.dp, y = (-4).dp)
+                          .size(if (tab.badgeCount > 9) 18.dp else 16.dp)
+                          .clip(CircleShape)
+                          .background(UpdateBadgeRed)
+                          .border(1.dp, Color.White, CircleShape),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Text(
+                        text = if (tab.badgeCount > 99) "99" else tab.badgeCount.toString(),
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                  text = tab.label,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  color = tint,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
           }
         }
