@@ -86,4 +86,19 @@ class InstalledAppChecker(context: Context) {
       false
     }
   }
+
+  fun uninstallApp(packageName: String): Boolean {
+    val cleanPkg = packageName.trim()
+    if (cleanPkg.isEmpty()) return false
+    return try {
+      val intent =
+        Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:$cleanPkg")).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      appContext.startActivity(intent)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
 }

@@ -24,7 +24,7 @@ data class StoreApp(
   val versionCode: Long = 1L,
   val versionName: String = "1.0.0",
   val size: String = "",
-  val category: String = "Tiện ích",
+  val category: String = AppCategories.DEFAULT,
   val ownerUid: String = "",
   val ownerName: String = "",
   val status: String = AppStatusValues.PENDING,

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
@@ -73,6 +74,7 @@ fun LazyListScope.developerMyAppsSection(
   onAddApp: () -> Unit,
   onEditApp: (StoreApp) -> Unit,
   onDeleteApp: (StoreApp) -> Unit,
+  onOpenUpdateGuide: () -> Unit,
   maxCardWidth: Dp = 640.dp,
 ) {
   item {
@@ -99,10 +101,20 @@ fun LazyListScope.developerMyAppsSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
+        IconButton(
+          onClick = onOpenUpdateGuide,
+          modifier = Modifier.testTag("dev_update_guide_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.HelpOutline,
+            contentDescription = "Hướng dẫn cập nhật app",
+            tint = palette.accentBlue,
+          )
+        }
         Button(
           onClick = onAddApp,
           shape = CircleShape,
-          modifier = Modifier.testTag("dev_add_app_button"),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("dev_add_app_button"),
         ) {
           Icon(
             imageVector = Icons.Rounded.Add,
@@ -228,6 +240,7 @@ fun LazyListScope.adminManagementSection(
   onApprovePending: (StoreApp) -> Unit,
   onRejectPending: (StoreApp) -> Unit,
   onCreateDevAccount: (DevRequest) -> Unit,
+  onOpenUpdateGuide: () -> Unit,
   maxCardWidth: Dp = 640.dp,
 ) {
   val pendingRequestsCount = devRequests.count { it.status == "pending" }
@@ -256,10 +269,20 @@ fun LazyListScope.adminManagementSection(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
+          IconButton(
+            onClick = onOpenUpdateGuide,
+            modifier = Modifier.testTag("admin_update_guide_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.HelpOutline,
+              contentDescription = "Hướng dẫn cập nhật app",
+              tint = palette.accentBlue,
+            )
+          }
           Button(
             onClick = onAddApp,
             shape = CircleShape,
-            modifier = Modifier.testTag("admin_add_app_button"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("admin_add_app_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Add,
@@ -316,7 +339,7 @@ fun LazyListScope.adminManagementSection(
                 if (badge > 0) {
                   Box(
                     modifier =
-                      Modifier.size(18.dp)
+                      Modifier.size(20.dp)
                         .clip(CircleShape)
                         .background(UpdateBadgeRed)
                         .border(1.dp, Color.White, CircleShape),
@@ -325,8 +348,9 @@ fun LazyListScope.adminManagementSection(
                     Text(
                       text = if (badge > 99) "99" else badge.toString(),
                       color = Color.White,
-                      fontSize = 10.sp,
-                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp,
+                      lineHeight = 12.sp,
+                      fontWeight = FontWeight.SemiBold,
                       maxLines = 1,
                     )
                   }

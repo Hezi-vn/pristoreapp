@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -93,45 +91,43 @@ fun StoreScreenHeader(
   }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun FeaturedAppCard(
   item: AppWithStatus,
   isAdmin: Boolean,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
   onCardClick: () -> Unit,
   onActionClick: () -> Unit,
   modifier: Modifier = Modifier,
   heroHeight: androidx.compose.ui.unit.Dp = 340.dp,
+  transitionPrefix: String = "featured",
 ) {
   val palette = LocalLiquidGlassPalette.current
   val app = item.app
   val heroImage = app.screenshots.firstOrNull() ?: app.icon
   val isInternalBlocked = app.internal && !isAdmin
 
-  with(sharedTransitionScope) {
-    LiquidGlassCard(
-      onClick = onCardClick,
-      shape = RoundedCornerShape(30.dp),
-      elevated = true,
-      contentPadding = PaddingValues(0.dp),
-      modifier =
-        modifier
-          .fillMaxWidth()
-          .testTag("featured_card_${app.id}")
-          .sharedBounds(
-            sharedContentState = rememberSharedContentState(key = "card_${app.id}"),
-            animatedVisibilityScope = animatedVisibilityScope,
-          ),
-    ) {
+  LiquidGlassCard(
+    onClick = onCardClick,
+    shape = RoundedCornerShape(30.dp),
+    elevated = true,
+    contentPadding = PaddingValues(0.dp),
+    modifier = modifier.fillMaxWidth().testTag("featured_card_${app.id}"),
+  ) {
       Box(modifier = Modifier.fillMaxWidth().height(heroHeight)) {
         if (heroImage.isNotBlank()) {
           AsyncImage(
             model = heroImage,
             contentDescription = app.name,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+              Modifier.fillMaxSize()
+                .then(
+                  if (app.screenshots.isNotEmpty()) {
+                    Modifier.sharedElementIfAvailable("${transitionPrefix}_hero_${app.id}")
+                  } else {
+                    Modifier
+                  }
+                ),
           )
         } else {
           Box(
@@ -202,11 +198,6 @@ fun FeaturedAppCard(
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier =
-              Modifier.sharedElement(
-                state = rememberSharedContentState(key = "title_${app.id}"),
-                animatedVisibilityScope = animatedVisibilityScope,
-              ),
           )
           if (app.description.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
@@ -228,11 +219,7 @@ fun FeaturedAppCard(
               contentDescription = app.name,
               size = 52.dp,
               cornerRadius = 14.dp,
-              modifier =
-                Modifier.sharedElement(
-                  state = rememberSharedContentState(key = "icon_${app.id}"),
-                  animatedVisibilityScope = animatedVisibilityScope,
-                ),
+              modifier = Modifier.sharedElementIfAvailable("${transitionPrefix}_icon_${app.id}"),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -283,37 +270,26 @@ fun FeaturedAppCard(
         }
       }
     }
-  }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun StoreAppRowCard(
   item: AppWithStatus,
   isAdmin: Boolean,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
   onClick: () -> Unit,
   onActionClick: () -> Unit,
   modifier: Modifier = Modifier,
+  transitionPrefix: String = "row",
 ) {
   val app = item.app
   val isInternalBlocked = app.internal && !isAdmin
 
-  with(sharedTransitionScope) {
-    LiquidGlassCard(
-      onClick = onClick,
-      shape = RoundedCornerShape(22.dp),
-      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-      modifier =
-        modifier
-          .fillMaxWidth()
-          .testTag("app_card_${app.id}")
-          .sharedBounds(
-            sharedContentState = rememberSharedContentState(key = "card_${app.id}"),
-            animatedVisibilityScope = animatedVisibilityScope,
-          ),
-    ) {
+  LiquidGlassCard(
+    onClick = onClick,
+    shape = RoundedCornerShape(22.dp),
+    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    modifier = modifier.fillMaxWidth().testTag("app_card_${app.id}"),
+  ) {
       Column(modifier = Modifier.fillMaxWidth()) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -324,11 +300,7 @@ fun StoreAppRowCard(
             contentDescription = app.name,
             size = 62.dp,
             cornerRadius = 16.dp,
-            modifier =
-              Modifier.sharedElement(
-                state = rememberSharedContentState(key = "icon_${app.id}"),
-                animatedVisibilityScope = animatedVisibilityScope,
-              ),
+            modifier = Modifier.sharedElementIfAvailable("${transitionPrefix}_icon_${app.id}"),
           )
           Spacer(Modifier.width(14.dp))
           Column(modifier = Modifier.weight(1f)) {
@@ -343,12 +315,7 @@ fun StoreAppRowCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier =
-                  Modifier.weight(1f, fill = false)
-                    .sharedElement(
-                      state = rememberSharedContentState(key = "title_${app.id}"),
-                      animatedVisibilityScope = animatedVisibilityScope,
-                    ),
+                modifier = Modifier.weight(1f, fill = false),
               )
               if (app.internal) {
                 InternalAppBadge()
@@ -412,7 +379,6 @@ fun StoreAppRowCard(
         }
       }
     }
-  }
 }
 
 @Composable
@@ -454,7 +420,7 @@ fun EmptyGlassState(
         Button(
           onClick = onRetry,
           shape = CircleShape,
-          modifier = Modifier.testTag("retry_button"),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("retry_button"),
         ) {
           Text("Thử lại")
         }
@@ -469,9 +435,12 @@ fun UnknownSourcesPermissionDialog(
   onOpenSettings: () -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val palette = LocalLiquidGlassPalette.current
   AlertDialog(
     onDismissRequest = onDismiss,
+    containerColor = palette.glassFillElevated,
     icon = {
+      ApplyLiquidDialogBlur()
       Icon(
         imageVector = Icons.Rounded.Security,
         contentDescription = null,
@@ -498,13 +467,16 @@ fun UnknownSourcesPermissionDialog(
         onClick = onOpenSettings,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-        modifier = Modifier.testTag("open_install_permission_button"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("open_install_permission_button"),
       ) {
         Text("Đi tới Cài đặt")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Để sau")
       }
     },

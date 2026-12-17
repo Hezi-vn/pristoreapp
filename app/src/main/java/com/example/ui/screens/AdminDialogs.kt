@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -63,7 +68,9 @@ import com.example.data.model.DevRequest
 import com.example.data.model.StoreApp
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.AppStatusBadge
+import com.example.ui.components.ApplyLiquidDialogBlur
 import com.example.ui.components.formatTimestampVi
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.UpdateBadgeRed
@@ -80,9 +87,12 @@ fun CreateDevAccountDialog(
   var passwordVisible by remember { mutableStateOf(false) }
   var errorMsg by remember { mutableStateOf<String?>(null) }
 
+  val palette = LocalLiquidGlassPalette.current
   AlertDialog(
     onDismissRequest = { if (!isSaving) onDismiss() },
+    containerColor = palette.glassFillElevated,
     title = {
+      ApplyLiquidDialogBlur()
       Text(
         text = "Tạo tài khoản nhà phát triển",
         fontWeight = FontWeight.Bold,
@@ -151,7 +161,7 @@ fun CreateDevAccountDialog(
         },
         enabled = !isSaving,
         shape = CircleShape,
-        modifier = Modifier.testTag("create_dev_submit"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("create_dev_submit"),
       ) {
         if (isSaving) {
           CircularProgressIndicator(
@@ -165,7 +175,11 @@ fun CreateDevAccountDialog(
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss, enabled = !isSaving) {
+      TextButton(
+        onClick = onDismiss,
+        enabled = !isSaving,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Hủy")
       }
     },
@@ -185,7 +199,9 @@ fun CreatedCredentialsDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    containerColor = palette.glassFillElevated,
     title = {
+      ApplyLiquidDialogBlur()
       Text(
         text = "Đã tạo tài khoản thành công",
         fontWeight = FontWeight.Bold,
@@ -231,7 +247,7 @@ fun CreatedCredentialsDialog(
           onCopied()
         },
         shape = CircleShape,
-        modifier = Modifier.testTag("copy_dev_credentials_button"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("copy_dev_credentials_button"),
       ) {
         Icon(
           imageVector = Icons.Rounded.ContentCopy,
@@ -243,7 +259,10 @@ fun CreatedCredentialsDialog(
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Đóng")
       }
     },
@@ -259,9 +278,12 @@ fun RejectAppDialog(
   var reason by remember { mutableStateOf("") }
   var error by remember { mutableStateOf<String?>(null) }
 
+  val palette = LocalLiquidGlassPalette.current
   AlertDialog(
     onDismissRequest = onDismiss,
+    containerColor = palette.glassFillElevated,
     title = {
+      ApplyLiquidDialogBlur()
       Text(
         text = "Từ chối ứng dụng",
         fontWeight = FontWeight.Bold,
@@ -302,13 +324,16 @@ fun RejectAppDialog(
         },
         colors = ButtonDefaults.buttonColors(containerColor = UpdateBadgeRed),
         shape = CircleShape,
-        modifier = Modifier.testTag("confirm_reject_button"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_reject_button"),
       ) {
         Text("Từ chối")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Hủy")
       }
     },
@@ -329,22 +354,40 @@ fun PendingAppInspectDialog(
     apkUrl = loadSecureUrl(app.id)
   }
 
+  val palette = LocalLiquidGlassPalette.current
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    ApplyLiquidDialogBlur()
+    val dialogShape = RoundedCornerShape(28.dp)
     BoxWithConstraints(
       modifier = Modifier.fillMaxSize().padding(16.dp),
       contentAlignment = Alignment.Center,
     ) {
-      Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
+      Box(
         modifier =
           Modifier.widthIn(max = 660.dp)
             .fillMaxWidth()
-            .heightIn(max = (maxHeight * 0.94f).coerceAtMost(700.dp)),
+            .heightIn(max = (maxHeight * 0.94f).coerceAtMost(700.dp))
+            .shadow(
+              elevation = 18.dp,
+              shape = dialogShape,
+              ambientColor = palette.shadowColor,
+              spotColor = palette.shadowColor,
+            )
+            .clip(dialogShape)
+            .liquidGlassSurface(
+              hazeState = null,
+              palette = palette,
+              elevated = true,
+            )
+            .border(
+              width = 1.dp,
+              brush = Brush.verticalGradient(listOf(palette.glassBorderTop, palette.glassBorderBottom)),
+              shape = dialogShape,
+            ),
       ) {
       Column(modifier = Modifier.padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -403,7 +446,10 @@ fun PendingAppInspectDialog(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          TextButton(onClick = onDismiss) {
+          TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) {
             Text("Đóng")
           }
           Spacer(Modifier.weight(1f))
@@ -411,7 +457,7 @@ fun PendingAppInspectDialog(
             onClick = onRequestReject,
             shape = CircleShape,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = UpdateBadgeRed),
-            modifier = Modifier.testTag("inspect_reject_button"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("inspect_reject_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Close,
@@ -425,7 +471,7 @@ fun PendingAppInspectDialog(
             onClick = onApprove,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
-            modifier = Modifier.testTag("inspect_approve_button"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("inspect_approve_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Check,

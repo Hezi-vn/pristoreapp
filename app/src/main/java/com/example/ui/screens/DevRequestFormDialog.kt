@@ -13,8 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,7 +28,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +42,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.ApplyLiquidDialogBlur
+import com.example.ui.components.liquidGlassSurface
+import com.example.ui.theme.LocalLiquidGlassPalette
 
 @Composable
 fun DevRequestFormDialog(
@@ -52,22 +59,40 @@ fun DevRequestFormDialog(
   var contactLink by remember { mutableStateOf("") }
   var formError by remember { mutableStateOf<String?>(null) }
 
+  val palette = LocalLiquidGlassPalette.current
+
   Dialog(
     onDismissRequest = { if (!isSubmitting) onDismiss() },
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    ApplyLiquidDialogBlur()
+    val dialogShape = RoundedCornerShape(28.dp)
     BoxWithConstraints(
       modifier = Modifier.fillMaxSize().padding(16.dp),
       contentAlignment = Alignment.Center,
     ) {
-      Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
+      Box(
         modifier =
           Modifier.widthIn(max = 580.dp)
             .fillMaxWidth()
-            .heightIn(max = (maxHeight * 0.94f).coerceAtMost(680.dp)),
+            .heightIn(max = (maxHeight * 0.94f).coerceAtMost(680.dp))
+            .shadow(
+              elevation = 18.dp,
+              shape = dialogShape,
+              ambientColor = palette.shadowColor,
+              spotColor = palette.shadowColor,
+            )
+            .clip(dialogShape)
+            .liquidGlassSurface(
+              hazeState = null,
+              palette = palette,
+              elevated = true,
+            )
+            .border(
+              width = 1.dp,
+              brush = Brush.verticalGradient(listOf(palette.glassBorderTop, palette.glassBorderBottom)),
+              shape = dialogShape,
+            ),
       ) {
       Column(modifier = Modifier.padding(20.dp)) {
         Text(
@@ -134,7 +159,11 @@ fun DevRequestFormDialog(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.End,
         ) {
-          TextButton(onClick = onDismiss, enabled = !isSubmitting) {
+          TextButton(
+            onClick = onDismiss,
+            enabled = !isSubmitting,
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) {
             Text("Hủy")
           }
           Spacer(Modifier.width(8.dp))
@@ -153,7 +182,7 @@ fun DevRequestFormDialog(
             },
             enabled = !isSubmitting,
             shape = CircleShape,
-            modifier = Modifier.testTag("dev_req_submit"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("dev_req_submit"),
           ) {
             if (isSubmitting) {
               CircularProgressIndicator(

@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -30,6 +29,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,27 +42,36 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.AppWithStatus
 import com.example.data.model.UiState
 import com.example.ui.components.EmptyGlassState
+import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.StoreAppRowCard
 import com.example.ui.components.StoreScreenHeader
+import com.example.ui.components.hazeSourceIfSupported
+import com.example.ui.components.rememberLiquidHazeState
 import com.example.ui.theme.LocalLiquidGlassPalette
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
   appsState: UiState<List<AppWithStatus>>,
   isAdmin: Boolean,
   searchQuery: String,
   onSearchQueryChanged: (String) -> Unit,
-  onAppClick: (AppWithStatus) -> Unit,
+  onAppClick: (AppWithStatus, String) -> Unit,
   onActionClick: (AppWithStatus) -> Unit,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier = Modifier,
-  bottomContentPadding: Dp = 112.dp,
+  bottomContentPadding: Dp = 116.dp,
 ) {
   val palette = LocalLiquidGlassPalette.current
   val allApps = (appsState as? UiState.Success)?.data ?: emptyList()
+  val screenHazeState = rememberLiquidHazeState()
+  val listState = rememberLazyListState()
+  val showFloatingHeader by
+    remember {
+      derivedStateOf {
+        listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32
+      }
+    }
 
   val results = remember(allApps, searchQuery) {
     val q = searchQuery.trim()
@@ -79,7 +89,8 @@ fun SearchScreen(
   }
 
   val suggestions = remember(allApps) {
-    allApps.map { it.app.category.trim() }.filter { it.isNotEmpty() }.distinct().take(6)
+    val active = allApps.map { it.app.category.trim() }.filter { it.isNotEmpty() }.distinct()
+    (active + com.example.data.model.AppCategories.NAMES).distinct().take(6)
   }
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -92,141 +103,149 @@ fun SearchScreen(
         else -> 1
       }
 
-    LazyColumn(
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      item {
-        StoreScreenHeader(
-          title = "Tìm kiếm",
-          subtitle = "PriStore",
-          modifier = Modifier.widthIn(max = maxContentWidth),
-        )
-      }
+    Box(modifier = Modifier.fillMaxSize()) {
+      LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().hazeSourceIfSupported(screenHazeState),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        item {
+          StoreScreenHeader(
+            title = "Tìm kiếm",
+            subtitle = "PriStore",
+            modifier = Modifier.widthIn(max = maxContentWidth),
+          )
+        }
 
-      item {
-        LiquidGlassCard(
-          shape = CircleShape,
-          contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-          modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
-        ) {
-          OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChanged,
-            modifier = Modifier.fillMaxWidth().testTag("search_input"),
-            placeholder = {
+        item {
+          LiquidGlassCard(
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+          ) {
+            OutlinedTextField(
+              value = searchQuery,
+              onValueChange = onSearchQueryChanged,
+              modifier = Modifier.fillMaxWidth().testTag("search_input"),
+              placeholder = {
+                Text(
+                  text = "Tìm tên ứng dụng, nhà phát triển, danh mục…",
+                  maxLines = 1,
+                )
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Rounded.Search,
+                  contentDescription = null,
+                  tint = palette.accentBlue,
+                )
+              },
+              trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                  IconButton(
+                    onClick = { onSearchQueryChanged("") },
+                    modifier = Modifier.testTag("search_clear_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Close,
+                      contentDescription = "Xóa từ khóa",
+                    )
+                  }
+                }
+              },
+              singleLine = true,
+              shape = CircleShape,
+              colors =
+                OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = Color.Transparent,
+                  unfocusedBorderColor = Color.Transparent,
+                  focusedContainerColor = Color.Transparent,
+                  unfocusedContainerColor = Color.Transparent,
+                ),
+            )
+          }
+        }
+
+        if (searchQuery.isBlank() && suggestions.isNotEmpty()) {
+          item {
+            Column(modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth)) {
               Text(
-                text = "Tìm tên ứng dụng, nhà phát triển, danh mục…",
-                maxLines = 1,
+                text = "Gợi ý danh mục",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(vertical = 4.dp),
               )
-            },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = "Tìm kiếm",
-                tint = palette.accentBlue,
-              )
-            },
-            trailingIcon = {
-              if (searchQuery.isNotEmpty()) {
-                IconButton(
-                  onClick = { onSearchQueryChanged("") },
-                  modifier = Modifier.testTag("search_clear_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Xóa từ khóa",
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                suggestions.forEach { tag ->
+                  AssistChip(
+                    onClick = { onSearchQueryChanged(tag) },
+                    label = { Text(tag) },
+                    shape = CircleShape,
+                    modifier = Modifier.heightIn(min = 48.dp),
                   )
                 }
               }
-            },
-            singleLine = true,
-            shape = CircleShape,
-            colors =
-              OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-              ),
-          )
+            }
+          }
         }
-      }
 
-      if (searchQuery.isBlank() && suggestions.isNotEmpty()) {
-        item {
-          Column(modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth)) {
-            Text(
-              text = "Gợi ý danh mục",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.padding(vertical = 4.dp),
+        if (results.isEmpty()) {
+          item {
+            EmptyGlassState(
+              title = "Không tìm thấy kết quả",
+              message =
+                if (searchQuery.isBlank()) "Chưa có ứng dụng nào trong cửa hàng."
+                else "Không có ứng dụng nào khớp với \"$searchQuery\".",
+              modifier = Modifier.widthIn(max = maxContentWidth),
             )
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+          }
+        } else if (columns == 1) {
+          items(results, key = { "search_${it.app.id}" }) { item ->
+            StoreAppRowCard(
+              item = item,
+              isAdmin = isAdmin,
+              onClick = { onAppClick(item, "search") },
+              onActionClick = { onActionClick(item) },
+              transitionPrefix = "search",
+              modifier = Modifier.widthIn(max = maxContentWidth),
+            )
+          }
+        } else {
+          val rows = results.chunked(columns)
+          items(rows, key = { row -> "search_row_${row.joinToString("_") { it.app.id }}" }) { row ->
+            Row(
+              modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+              horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-              suggestions.forEach { tag ->
-                AssistChip(
-                  onClick = { onSearchQueryChanged(tag) },
-                  label = { Text(tag) },
-                  shape = CircleShape,
-                  modifier = Modifier.heightIn(min = 48.dp),
+              row.forEach { item ->
+                StoreAppRowCard(
+                  item = item,
+                  isAdmin = isAdmin,
+                  onClick = { onAppClick(item, "search") },
+                  onActionClick = { onActionClick(item) },
+                  transitionPrefix = "search",
+                  modifier = Modifier.weight(1f),
                 )
+              }
+              repeat(columns - row.size) {
+                Spacer(Modifier.weight(1f))
               }
             }
           }
         }
       }
 
-      if (results.isEmpty()) {
-        item {
-          EmptyGlassState(
-            title = "Không tìm thấy kết quả",
-            message =
-              if (searchQuery.isBlank()) "Chưa có ứng dụng nào trong cửa hàng."
-              else "Không có ứng dụng nào khớp với \"$searchQuery\".",
-            modifier = Modifier.widthIn(max = maxContentWidth),
-          )
-        }
-      } else if (columns == 1) {
-        items(results, key = { "search_${it.app.id}" }) { item ->
-          StoreAppRowCard(
-            item = item,
-            isAdmin = isAdmin,
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            onClick = { onAppClick(item) },
-            onActionClick = { onActionClick(item) },
-            modifier = Modifier.widthIn(max = maxContentWidth),
-          )
-        }
-      } else {
-        val rows = results.chunked(columns)
-        items(rows, key = { row -> "search_row_${row.joinToString("_") { it.app.id }}" }) { row ->
-          Row(
-            modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-          ) {
-            row.forEach { item ->
-              StoreAppRowCard(
-                item = item,
-                isAdmin = isAdmin,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                onClick = { onAppClick(item) },
-                onActionClick = { onActionClick(item) },
-                modifier = Modifier.weight(1f),
-              )
-            }
-            repeat(columns - row.size) {
-              Spacer(Modifier.weight(1f))
-            }
-          }
-        }
-      }
+      FloatingLiquidScrolledBar(
+        visible = showFloatingHeader,
+        title = if (searchQuery.isBlank()) "Tìm kiếm" else "Tìm: $searchQuery",
+        hazeState = screenHazeState,
+        modifier = Modifier.align(Alignment.TopCenter),
+      )
     }
   }
 }

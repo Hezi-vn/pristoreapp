@@ -1,10 +1,22 @@
 package com.example.ui.components
 
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +41,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -48,6 +61,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,18 +81,134 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.model.AppInstallStatus
 import com.example.data.model.DownloadState
+import com.example.ui.theme.LiquidGlassPalette
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.UpdateBadgeRed
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
+
+val LocalRichMotionEnabled = compositionLocalOf { true }
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
+
+val LocalAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedElementIfAvailable(key: String?): Modifier {
+  if (key == null || !LocalRichMotionEnabled.current) return this
+  val sharedScope = LocalSharedTransitionScope.current ?: return this
+  val visibilityScope = LocalAnimatedVisibilityScope.current ?: return this
+  return with(sharedScope) {
+    this@sharedElementIfAvailable.sharedElement(
+      state = rememberSharedContentState(key = key),
+      animatedVisibilityScope = visibilityScope,
+      boundsTransform = { _, _ ->
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+      },
+    )
+  }
+}
+
+@Composable
+fun rememberSupportsRichMotion(): Boolean {
+  val context = LocalContext.current
+  return remember(context) {
+    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val isLowRam = activityManager?.isLowRamDevice == true
+    val animatorScale =
+      runCatching {
+        Settings.Global.getFloat(
+          context.contentResolver,
+          Settings.Global.ANIMATOR_DURATION_SCALE,
+          1f,
+        )
+      }.getOrDefault(1f)
+    !isLowRam && animatorScale > 0f
+  }
+}
+
+fun supportsBackdropBlur(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+@Composable
+fun rememberLiquidHazeState(): HazeState? {
+  return if (supportsBackdropBlur()) {
+    remember { HazeState() }
+  } else {
+    null
+  }
+}
+
+fun Modifier.hazeSourceIfSupported(hazeState: HazeState?): Modifier {
+  return if (supportsBackdropBlur() && hazeState != null) {
+    this.haze(state = hazeState)
+  } else {
+    this
+  }
+}
+
+fun Modifier.liquidGlassSurface(
+  hazeState: HazeState?,
+  palette: LiquidGlassPalette,
+  blurRadius: Dp = 28.dp,
+  elevated: Boolean = true,
+): Modifier {
+  val fallbackColor = if (elevated) palette.glassFillElevated else palette.glassFill
+  return if (supportsBackdropBlur() && hazeState != null) {
+    val tintColor =
+      if (palette.isDark) Color(0xFF131D33).copy(alpha = 0.56f)
+      else Color.White.copy(alpha = 0.58f)
+    val style =
+      HazeStyle(
+        backgroundColor = fallbackColor,
+        tint = HazeTint(tintColor),
+        blurRadius = blurRadius,
+        noiseFactor = 0.04f,
+      )
+    this.hazeChild(state = hazeState, style = style)
+  } else {
+    this.background(
+      Brush.verticalGradient(
+        colors =
+          listOf(
+            fallbackColor,
+            fallbackColor.copy(alpha = (fallbackColor.alpha - 0.06f).coerceAtLeast(0.5f)),
+          )
+      )
+    )
+  }
+}
+
+@Composable
+fun ApplyLiquidDialogBlur(radiusPx: Int = 64) {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+  val view = LocalView.current
+  SideEffect {
+    runCatching {
+      val dialogWindow = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+      dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+      val params = dialogWindow.attributes
+      params.blurBehindRadius = radiusPx
+      dialogWindow.attributes = params
+    }
+  }
+}
 
 @Composable
 fun LiquidGlassBackground(
@@ -123,10 +254,103 @@ fun LiquidGlassBackground(
   )
 }
 
+@Composable
+fun FloatingLiquidScrolledBar(
+  visible: Boolean,
+  title: String,
+  hazeState: HazeState?,
+  modifier: Modifier = Modifier,
+  leadingContent: @Composable (() -> Unit)? = null,
+  trailingContent: @Composable (() -> Unit)? = null,
+) {
+  val palette = LocalLiquidGlassPalette.current
+  val borderGradient =
+    remember(palette.glassBorderTop, palette.glassBorderBottom) {
+      Brush.verticalGradient(listOf(palette.glassBorderTop, palette.glassBorderBottom))
+    }
+
+  AnimatedVisibility(
+    visible = visible,
+    enter =
+      slideInVertically(
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        initialOffsetY = { -it },
+      ) + fadeIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)),
+    exit =
+      slideOutVertically(
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        targetOffsetY = { -it },
+      ) + fadeOut(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)),
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .statusBarsPadding()
+          .padding(horizontal = 14.dp, vertical = 8.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      val shape = CircleShape
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .widthIn(max = 840.dp)
+            .shadow(
+              elevation = 12.dp,
+              shape = shape,
+              ambientColor = palette.shadowColor,
+              spotColor = palette.shadowColor,
+            )
+            .clip(shape)
+            .liquidGlassSurface(
+              hazeState = hazeState,
+              palette = palette,
+              blurRadius = 28.dp,
+              elevated = true,
+            )
+            .drawWithCache {
+              val h = size.height
+              if (size.width <= 1f || h <= 1f) {
+                onDrawBehind {}
+              } else {
+                val sheen =
+                  Brush.verticalGradient(
+                    colors = listOf(palette.specularSheen, Color.Transparent),
+                    startY = 0f,
+                    endY = h * 0.55f,
+                  )
+                onDrawBehind { drawRect(brush = sheen) }
+              }
+            }
+            .border(1.dp, borderGradient, shape)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (leadingContent != null) leadingContent()
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          if (trailingContent != null) trailingContent()
+        }
+      }
+    }
+  }
+}
+
 fun Modifier.bounceScale(
   interactionSource: MutableInteractionSource,
   enabled: Boolean = true,
-  pressedScale: Float = 0.96f,
+  pressedScale: Float = 0.975f,
 ): Modifier = composed {
   val pressed by interactionSource.collectIsPressedAsState()
   val scale by
@@ -134,7 +358,7 @@ fun Modifier.bounceScale(
       targetValue = if (pressed && enabled) pressedScale else 1f,
       animationSpec =
         spring(
-          dampingRatio = Spring.DampingRatioMediumBouncy,
+          dampingRatio = Spring.DampingRatioNoBouncy,
           stiffness = Spring.StiffnessMedium,
         ),
       label = "bounceScale",
@@ -191,7 +415,7 @@ fun LiquidGlassCard(
     modifier =
       modifier
         .shadow(
-          elevation = if (elevated) 14.dp else 8.dp,
+          elevation = if (elevated) 10.dp else 5.dp,
           shape = shape,
           ambientColor = palette.shadowColor,
           spotColor = palette.shadowColor,
@@ -225,7 +449,7 @@ fun LiquidGlassCard(
 @Composable
 fun AppIconImage(
   iconUrl: String,
-  contentDescription: String,
+  contentDescription: String?,
   modifier: Modifier = Modifier,
   size: Dp = 60.dp,
   cornerRadius: Dp = 16.dp,
@@ -250,7 +474,7 @@ fun AppIconImage(
           remember(iconUrl, context) {
             ImageRequest.Builder(context)
               .data(iconUrl)
-              .crossfade(true)
+              .crossfade(160)
               .build()
           },
         contentDescription = contentDescription,
@@ -364,15 +588,15 @@ fun InternalAppBadge(
   ) {
     Icon(
       imageVector = Icons.Rounded.Lock,
-      contentDescription = "Ứng dụng nội bộ",
+      contentDescription = null,
       tint = contentColor,
       modifier = Modifier.size(12.dp),
     )
     Text(
       text = "Nội bộ",
-      style = MaterialTheme.typography.labelSmall,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
       color = contentColor,
-      fontWeight = FontWeight.Bold,
+      fontWeight = FontWeight.SemiBold,
       maxLines = 1,
     )
   }
@@ -399,9 +623,9 @@ fun AppStatusBadge(
   ) {
     Text(
       text = label,
-      style = MaterialTheme.typography.labelSmall,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
       color = color,
-      fontWeight = FontWeight.Bold,
+      fontWeight = FontWeight.SemiBold,
       maxLines = 1,
     )
   }
@@ -598,6 +822,7 @@ fun FloatingLiquidTabBar(
   tabs: List<StoreTabItem>,
   selectedRoute: String,
   onSelectTab: (String) -> Unit,
+  hazeState: HazeState? = null,
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalLiquidGlassPalette.current
@@ -616,31 +841,42 @@ fun FloatingLiquidTabBar(
         .padding(horizontal = 14.dp, vertical = 10.dp),
     contentAlignment = Alignment.Center,
   ) {
-    Surface(
-      shape = CircleShape,
-      color = palette.glassFillElevated,
-      shadowElevation = 16.dp,
-      border = BorderStroke(width = 1.dp, brush = borderGradient),
-      modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+    val barShape = CircleShape
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .widthIn(max = 560.dp)
+          .shadow(
+            elevation = 16.dp,
+            shape = barShape,
+            ambientColor = palette.shadowColor,
+            spotColor = palette.shadowColor,
+          )
+          .clip(barShape)
+          .liquidGlassSurface(
+            hazeState = hazeState,
+            palette = palette,
+            blurRadius = 28.dp,
+            elevated = true,
+          )
+          .drawWithCache {
+            val h = size.height
+            if (size.width <= 1f || h <= 1f) {
+              onDrawBehind {}
+            } else {
+              val sheen =
+                Brush.verticalGradient(
+                  colors = listOf(palette.specularSheen, Color.Transparent),
+                  startY = 0f,
+                  endY = h * 0.55f,
+                )
+              onDrawBehind { drawRect(brush = sheen) }
+            }
+          }
+          .border(width = 1.dp, brush = borderGradient, shape = barShape),
     ) {
       Row(
-        modifier =
-          Modifier.fillMaxWidth()
-            .drawWithCache {
-              val h = size.height
-              if (size.width <= 1f || h <= 1f) {
-                onDrawBehind {}
-              } else {
-                val sheen =
-                  Brush.verticalGradient(
-                    colors = listOf(palette.specularSheen, Color.Transparent),
-                    startY = 0f,
-                    endY = h * 0.55f,
-                  )
-                onDrawBehind { drawRect(brush = sheen) }
-              }
-            }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -649,23 +885,22 @@ fun FloatingLiquidTabBar(
           val interactionSource = remember { MutableInteractionSource() }
           val scale by
             animateFloatAsState(
-              targetValue = if (selected) 1.03f else 0.98f,
+              targetValue = if (selected) 1.02f else 1f,
               animationSpec =
-                spring(
-                  dampingRatio = Spring.DampingRatioLowBouncy,
-                  stiffness = Spring.StiffnessMediumLow,
-                ),
+                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
               label = "tabScale",
             )
           val pillColor by
             animateColorAsState(
               targetValue = if (selected) palette.pillTrack else Color.Transparent,
+              animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
               label = "tabPillColor",
             )
           val tint by
             animateColorAsState(
               targetValue =
                 if (selected) palette.accentBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+              animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
               label = "tabTint",
             )
 
@@ -694,15 +929,15 @@ fun FloatingLiquidTabBar(
               Box(contentAlignment = Alignment.TopEnd) {
                 Icon(
                   imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                  contentDescription = tab.label,
+                  contentDescription = null,
                   tint = tint,
                   modifier = Modifier.size(22.dp),
                 )
                 if (tab.badgeCount > 0) {
                   Box(
                     modifier =
-                      Modifier.offset(x = 7.dp, y = (-4).dp)
-                        .size(if (tab.badgeCount > 9) 18.dp else 16.dp)
+                      Modifier.offset(x = 8.dp, y = (-5).dp)
+                        .size(if (tab.badgeCount > 9) 20.dp else 18.dp)
                         .clip(CircleShape)
                         .background(UpdateBadgeRed)
                         .border(1.dp, Color.White, CircleShape),
@@ -711,8 +946,9 @@ fun FloatingLiquidTabBar(
                     Text(
                       text = if (tab.badgeCount > 99) "99" else tab.badgeCount.toString(),
                       color = Color.White,
-                      fontSize = 9.sp,
-                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp,
+                      lineHeight = 12.sp,
+                      fontWeight = FontWeight.SemiBold,
                       maxLines = 1,
                     )
                   }
@@ -721,7 +957,7 @@ fun FloatingLiquidTabBar(
               Spacer(Modifier.height(2.dp))
               Text(
                 text = tab.label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = tint,
                 maxLines = 1,
@@ -741,6 +977,7 @@ fun FloatingLiquidNavigationRail(
   selectedRoute: String,
   onSelectTab: (String) -> Unit,
   expanded: Boolean,
+  hazeState: HazeState? = null,
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalLiquidGlassPalette.current
@@ -763,30 +1000,43 @@ fun FloatingLiquidNavigationRail(
         .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
     contentAlignment = Alignment.Center,
   ) {
-    Surface(
-      shape = RoundedCornerShape(28.dp),
-      color = palette.glassFillElevated,
-      shadowElevation = 16.dp,
-      border = BorderStroke(width = 1.dp, brush = borderGradient),
-      modifier = Modifier.fillMaxHeight().width(if (expanded) 204.dp else 88.dp),
+    val railShape = RoundedCornerShape(28.dp)
+    Box(
+      modifier =
+        Modifier.fillMaxHeight()
+          .width(if (expanded) 204.dp else 88.dp)
+          .shadow(
+            elevation = 16.dp,
+            shape = railShape,
+            ambientColor = palette.shadowColor,
+            spotColor = palette.shadowColor,
+          )
+          .clip(railShape)
+          .liquidGlassSurface(
+            hazeState = hazeState,
+            palette = palette,
+            blurRadius = 28.dp,
+            elevated = true,
+          )
+          .drawWithCache {
+            val h = size.height
+            if (size.width <= 1f || h <= 1f) {
+              onDrawBehind {}
+            } else {
+              val sheen =
+                Brush.verticalGradient(
+                  colors = listOf(palette.specularSheen, Color.Transparent),
+                  startY = 0f,
+                  endY = h * 0.4f,
+                )
+              onDrawBehind { drawRect(brush = sheen) }
+            }
+          }
+          .border(width = 1.dp, brush = borderGradient, shape = railShape),
     ) {
       Column(
         modifier =
           Modifier.fillMaxSize()
-            .drawWithCache {
-              val h = size.height
-              if (size.width <= 1f || h <= 1f) {
-                onDrawBehind {}
-              } else {
-                val sheen =
-                  Brush.verticalGradient(
-                    colors = listOf(palette.specularSheen, Color.Transparent),
-                    startY = 0f,
-                    endY = h * 0.4f,
-                  )
-                onDrawBehind { drawRect(brush = sheen) }
-              }
-            }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -828,23 +1078,22 @@ fun FloatingLiquidNavigationRail(
           val interactionSource = remember { MutableInteractionSource() }
           val scale by
             animateFloatAsState(
-              targetValue = if (selected) 1.02f else 0.98f,
+              targetValue = if (selected) 1.015f else 1f,
               animationSpec =
-                spring(
-                  dampingRatio = Spring.DampingRatioLowBouncy,
-                  stiffness = Spring.StiffnessMediumLow,
-                ),
+                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
               label = "railScale",
             )
           val pillColor by
             animateColorAsState(
               targetValue = if (selected) palette.pillTrack else Color.Transparent,
+              animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
               label = "railPillColor",
             )
           val tint by
             animateColorAsState(
               targetValue =
                 if (selected) palette.accentBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+              animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
               label = "railTint",
             )
 
@@ -870,7 +1119,7 @@ fun FloatingLiquidNavigationRail(
             ) {
               Icon(
                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                contentDescription = tab.label,
+                contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(22.dp),
               )
@@ -887,7 +1136,7 @@ fun FloatingLiquidNavigationRail(
               if (tab.badgeCount > 0) {
                 Box(
                   modifier =
-                    Modifier.size(20.dp)
+                    Modifier.size(22.dp)
                       .clip(CircleShape)
                       .background(UpdateBadgeRed)
                       .border(1.dp, Color.White, CircleShape),
@@ -896,8 +1145,9 @@ fun FloatingLiquidNavigationRail(
                   Text(
                     text = if (tab.badgeCount > 99) "99" else tab.badgeCount.toString(),
                     color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                   )
                 }
@@ -930,15 +1180,15 @@ fun FloatingLiquidNavigationRail(
                 Box(contentAlignment = Alignment.TopEnd) {
                   Icon(
                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                    contentDescription = tab.label,
+                    contentDescription = null,
                     tint = tint,
                     modifier = Modifier.size(22.dp),
                   )
                   if (tab.badgeCount > 0) {
                     Box(
                       modifier =
-                        Modifier.offset(x = 7.dp, y = (-4).dp)
-                          .size(if (tab.badgeCount > 9) 18.dp else 16.dp)
+                        Modifier.offset(x = 8.dp, y = (-5).dp)
+                          .size(if (tab.badgeCount > 9) 20.dp else 18.dp)
                           .clip(CircleShape)
                           .background(UpdateBadgeRed)
                           .border(1.dp, Color.White, CircleShape),
@@ -947,8 +1197,9 @@ fun FloatingLiquidNavigationRail(
                       Text(
                         text = if (tab.badgeCount > 99) "99" else tab.badgeCount.toString(),
                         color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                       )
                     }
@@ -957,7 +1208,7 @@ fun FloatingLiquidNavigationRail(
                 Spacer(Modifier.height(2.dp))
                 Text(
                   text = tab.label,
-                  style = MaterialTheme.typography.labelSmall,
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                   color = tint,
                   maxLines = 1,

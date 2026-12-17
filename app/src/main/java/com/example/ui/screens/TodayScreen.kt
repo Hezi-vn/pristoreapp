@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,12 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,28 +31,37 @@ import com.example.data.model.AppWithStatus
 import com.example.data.model.UiState
 import com.example.ui.components.EmptyGlassState
 import com.example.ui.components.FeaturedAppCard
+import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.StoreAppRowCard
 import com.example.ui.components.StoreScreenHeader
+import com.example.ui.components.hazeSourceIfSupported
+import com.example.ui.components.rememberLiquidHazeState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
   appsState: UiState<List<AppWithStatus>>,
   isAdmin: Boolean,
   isRefreshing: Boolean,
   onRefresh: () -> Unit,
-  onAppClick: (AppWithStatus) -> Unit,
+  onAppClick: (AppWithStatus, String) -> Unit,
   onActionClick: (AppWithStatus) -> Unit,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier = Modifier,
-  bottomContentPadding: Dp = 112.dp,
+  bottomContentPadding: Dp = 116.dp,
 ) {
   val todayText =
     SimpleDateFormat("EEEE, d 'tháng' M", Locale.forLanguageTag("vi-VN")).format(Date())
+  val screenHazeState = rememberLiquidHazeState()
+  val listState = rememberLazyListState()
+  val showFloatingHeader by
+    remember {
+      derivedStateOf {
+        listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32
+      }
+    }
 
   PullToRefreshBox(
     isRefreshing = isRefreshing,
@@ -70,7 +80,8 @@ fun TodayScreen(
       val featuredColumns = if (maxWidth >= 560.dp) 2 else 1
 
       LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize().hazeSourceIfSupported(screenHazeState),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -123,16 +134,18 @@ fun TodayScreen(
                   FeaturedAppCard(
                     item = item,
                     isAdmin = isAdmin,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    onCardClick = { onAppClick(item) },
+                    onCardClick = { onAppClick(item, "today_feat") },
                     onActionClick = { onActionClick(item) },
+                    transitionPrefix = "today_feat",
                     modifier = Modifier.widthIn(max = maxContentWidth),
                   )
                 }
               } else {
                 val featuredRows = featured.chunked(featuredColumns)
-                items(featuredRows, key = { row -> "featured_row_${row.joinToString("_") { it.app.id }}" }) { row ->
+                items(
+                  featuredRows,
+                  key = { row -> "featured_row_${row.joinToString("_") { it.app.id }}" },
+                ) { row ->
                   Row(
                     modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -141,11 +154,10 @@ fun TodayScreen(
                       FeaturedAppCard(
                         item = item,
                         isAdmin = isAdmin,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        onCardClick = { onAppClick(item) },
+                        onCardClick = { onAppClick(item, "today_feat") },
                         onActionClick = { onActionClick(item) },
                         heroHeight = 250.dp,
+                        transitionPrefix = "today_feat",
                         modifier = Modifier.weight(1f),
                       )
                     }
@@ -172,16 +184,18 @@ fun TodayScreen(
                     StoreAppRowCard(
                       item = item,
                       isAdmin = isAdmin,
-                      sharedTransitionScope = sharedTransitionScope,
-                      animatedVisibilityScope = animatedVisibilityScope,
-                      onClick = { onAppClick(item) },
+                      onClick = { onAppClick(item, "today_row") },
                       onActionClick = { onActionClick(item) },
+                      transitionPrefix = "today_row",
                       modifier = Modifier.widthIn(max = maxContentWidth),
                     )
                   }
                 } else {
                   val recentRows = recent.chunked(gridColumns)
-                  items(recentRows, key = { row -> "recent_row_${row.joinToString("_") { it.app.id }}" }) { row ->
+                  items(
+                    recentRows,
+                    key = { row -> "recent_row_${row.joinToString("_") { it.app.id }}" },
+                  ) { row ->
                     Row(
                       modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
                       horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -190,10 +204,9 @@ fun TodayScreen(
                         StoreAppRowCard(
                           item = item,
                           isAdmin = isAdmin,
-                          sharedTransitionScope = sharedTransitionScope,
-                          animatedVisibilityScope = animatedVisibilityScope,
-                          onClick = { onAppClick(item) },
+                          onClick = { onAppClick(item, "today_row") },
                           onActionClick = { onActionClick(item) },
+                          transitionPrefix = "today_row",
                           modifier = Modifier.weight(1f),
                         )
                       }
@@ -208,6 +221,13 @@ fun TodayScreen(
           }
         }
       }
+
+      FloatingLiquidScrolledBar(
+        visible = showFloatingHeader,
+        title = "Hôm nay",
+        hazeState = screenHazeState,
+        modifier = Modifier.align(Alignment.TopCenter),
+      )
     }
   }
 }

@@ -1,9 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,11 +40,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -69,22 +77,27 @@ import com.example.data.model.AppWithStatus
 import com.example.data.model.DownloadState
 import com.example.data.model.StoreApp
 import com.example.ui.components.AppIconImage
+import com.example.ui.components.ApplyLiquidDialogBlur
+import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.InternalAppBadge
 import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.formatTimestampVi
+import com.example.ui.components.hazeSourceIfSupported
+import com.example.ui.components.liquidGlassSurface
+import com.example.ui.components.rememberLiquidHazeState
+import com.example.ui.components.sharedElementIfAvailable
 import com.example.ui.theme.LiquidGlassPalette
 import com.example.ui.theme.LocalLiquidGlassPalette
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AppDetailScreen(
   item: AppWithStatus,
   isAdmin: Boolean,
   onBack: () -> Unit,
   onActionClick: () -> Unit,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
+  onUninstallClick: () -> Unit,
+  transitionPrefix: String = "featured",
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onBack)
@@ -92,18 +105,10 @@ fun AppDetailScreen(
   val app = item.app
   val isInternalBlocked = app.internal && !isAdmin
   val palette = LocalLiquidGlassPalette.current
+  val screenHazeState = rememberLiquidHazeState()
   var previewImageUrl by remember { mutableStateOf<String?>(null) }
 
-  with(sharedTransitionScope) {
-    BoxWithConstraints(
-      modifier =
-        modifier
-          .fillMaxSize()
-          .sharedBounds(
-            sharedContentState = rememberSharedContentState(key = "card_${app.id}"),
-            animatedVisibilityScope = animatedVisibilityScope,
-          )
-    ) {
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
       val isWideLayout = maxWidth >= 640.dp
       val screenshotHeight = if (maxHeight < 480.dp) 220.dp else 300.dp
 
@@ -139,9 +144,9 @@ fun AppDetailScreen(
                 item = item,
                 isInternalBlocked = isInternalBlocked,
                 palette = palette,
+                transitionPrefix = transitionPrefix,
                 onActionClick = onActionClick,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
+                onUninstallClick = onUninstallClick,
                 modifier = Modifier.fillMaxWidth(),
               )
               DetailTechnicalCard(
@@ -163,6 +168,7 @@ fun AppDetailScreen(
                 DetailScreenshotsSection(
                   app = app,
                   palette = palette,
+                  transitionPrefix = transitionPrefix,
                   itemWidth = (screenshotHeight * 0.62f),
                   itemHeight = screenshotHeight,
                   onPreview = { previewImageUrl = it },
@@ -177,64 +183,98 @@ fun AppDetailScreen(
           }
         }
       } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          item {
-            DetailTopBar(
-              app = app,
-              palette = palette,
-              onBack = onBack,
-              modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
-            )
+        val listState = rememberLazyListState()
+        val showFloatingHeader by
+          remember {
+            derivedStateOf {
+              listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32
+            }
           }
-          item {
-            DetailHeroCard(
-              item = item,
-              isInternalBlocked = isInternalBlocked,
-              palette = palette,
-              onActionClick = onActionClick,
-              sharedTransitionScope = sharedTransitionScope,
-              animatedVisibilityScope = animatedVisibilityScope,
-              modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
-            )
-          }
-          if (app.screenshots.isNotEmpty()) {
+
+        Box(modifier = Modifier.fillMaxSize()) {
+          LazyColumn(
+            state = listState,
+            modifier =
+              Modifier.fillMaxSize()
+                .hazeSourceIfSupported(screenHazeState)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
             item {
-              DetailScreenshotsSection(
+              DetailTopBar(
                 app = app,
                 palette = palette,
-                itemWidth = 210.dp,
-                itemHeight = 360.dp,
-                onPreview = { previewImageUrl = it },
+                onBack = onBack,
                 modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
               )
             }
-          }
-          if (app.ghiChuCapNhat.isNotBlank()) {
             item {
-              DetailWhatsNewCard(
+              DetailHeroCard(
+                item = item,
+                isInternalBlocked = isInternalBlocked,
+                palette = palette,
+                transitionPrefix = transitionPrefix,
+                onActionClick = onActionClick,
+                onUninstallClick = onUninstallClick,
+                modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+              )
+            }
+            if (app.screenshots.isNotEmpty()) {
+              item {
+                DetailScreenshotsSection(
+                  app = app,
+                  palette = palette,
+                  transitionPrefix = transitionPrefix,
+                  itemWidth = 210.dp,
+                  itemHeight = 360.dp,
+                  onPreview = { previewImageUrl = it },
+                  modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+                )
+              }
+            }
+            if (app.ghiChuCapNhat.isNotBlank()) {
+              item {
+                DetailWhatsNewCard(
+                  app = app,
+                  modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+                )
+              }
+            }
+            item {
+              DetailDescriptionCard(
                 app = app,
                 modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
               )
             }
+            item {
+              DetailTechnicalCard(
+                app = app,
+                palette = palette,
+                modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+              )
+            }
           }
-          item {
-            DetailDescriptionCard(
-              app = app,
-              modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
-            )
-          }
-          item {
-            DetailTechnicalCard(
-              app = app,
-              palette = palette,
-              modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
-            )
-          }
+
+          FloatingLiquidScrolledBar(
+            visible = showFloatingHeader,
+            title = app.name,
+            hazeState = screenHazeState,
+            leadingContent = {
+              IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("detail_scrolled_back_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                  contentDescription = "Quay lại",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+          )
         }
       }
 
@@ -243,10 +283,11 @@ fun AppDetailScreen(
           onDismissRequest = { previewImageUrl = null },
           properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
+          ApplyLiquidDialogBlur()
           Box(
             modifier =
               Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.92f))
+                .background(Color.Black.copy(alpha = 0.88f))
                 .clickable { previewImageUrl = null },
             contentAlignment = Alignment.Center,
           ) {
@@ -274,7 +315,6 @@ fun AppDetailScreen(
           }
         }
       }
-    }
   }
 }
 
@@ -320,24 +360,22 @@ private fun DetailTopBar(
   }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun DetailHeroCard(
   item: AppWithStatus,
   isInternalBlocked: Boolean,
   palette: LiquidGlassPalette,
+  transitionPrefix: String,
   onActionClick: () -> Unit,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
+  onUninstallClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val app = item.app
-  with(sharedTransitionScope) {
-    LiquidGlassCard(
-      shape = RoundedCornerShape(28.dp),
-      elevated = true,
-      modifier = modifier,
-    ) {
+  LiquidGlassCard(
+    shape = RoundedCornerShape(28.dp),
+    elevated = true,
+    modifier = modifier.animateContentSize(tween(180, easing = FastOutSlowInEasing)),
+  ) {
       Column(modifier = Modifier.fillMaxWidth()) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -348,11 +386,7 @@ private fun DetailHeroCard(
             contentDescription = app.name,
             size = 92.dp,
             cornerRadius = 22.dp,
-            modifier =
-              Modifier.sharedElement(
-                state = rememberSharedContentState(key = "icon_${app.id}"),
-                animatedVisibilityScope = animatedVisibilityScope,
-              ),
+            modifier = Modifier.sharedElementIfAvailable("${transitionPrefix}_icon_${app.id}"),
           )
           Spacer(Modifier.width(16.dp))
           Column(modifier = Modifier.weight(1f)) {
@@ -361,11 +395,6 @@ private fun DetailHeroCard(
               style = MaterialTheme.typography.headlineSmall,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface,
-              modifier =
-                Modifier.sharedElement(
-                  state = rememberSharedContentState(key = "title_${app.id}"),
-                  animatedVisibilityScope = animatedVisibilityScope,
-                ),
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -375,7 +404,49 @@ private fun DetailHeroCard(
               fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              if (!isInternalBlocked && item.installStatus !is AppInstallStatus.NotInstalled) {
+                Surface(
+                  onClick = onUninstallClick,
+                  shape = CircleShape,
+                  color = Color.Transparent,
+                  modifier = Modifier.height(48.dp).testTag("detail_uninstall_button"),
+                ) {
+                  Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) {
+                    Row(
+                      modifier =
+                        Modifier.height(34.dp)
+                          .clip(CircleShape)
+                          .background(com.example.ui.theme.UpdateBadgeRed.copy(alpha = 0.12f))
+                          .border(
+                            0.8.dp,
+                            com.example.ui.theme.UpdateBadgeRed.copy(alpha = 0.45f),
+                            CircleShape,
+                          )
+                          .padding(horizontal = 14.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = com.example.ui.theme.UpdateBadgeRed,
+                        modifier = Modifier.size(15.dp),
+                      )
+                      Text(
+                        text = "Gỡ cài đặt",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = com.example.ui.theme.UpdateBadgeRed,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+              }
               LiquidGlassActionPill(
                 installStatus = item.installStatus,
                 downloadState = item.downloadState,
@@ -384,14 +455,14 @@ private fun DetailHeroCard(
                 isInternalBlocked = isInternalBlocked,
                 testTag = "detail_action_button",
               )
-              if (!isInternalBlocked && item.installStatus is AppInstallStatus.UpdateAvailable) {
-                Spacer(Modifier.width(10.dp))
-                Text(
-                  text = "Đang cài v${item.installStatus.installedVersionName}",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
+            }
+            if (!isInternalBlocked && item.installStatus is AppInstallStatus.UpdateAvailable) {
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text = "Đang cài v${item.installStatus.installedVersionName}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
           }
         }
@@ -446,13 +517,13 @@ private fun DetailHeroCard(
         }
       }
     }
-  }
 }
 
 @Composable
 private fun DetailScreenshotsSection(
   app: StoreApp,
   palette: LiquidGlassPalette,
+  transitionPrefix: String,
   itemWidth: Dp,
   itemHeight: Dp,
   onPreview: (String) -> Unit,
@@ -466,7 +537,7 @@ private fun DetailScreenshotsSection(
       modifier = Modifier.padding(bottom = 10.dp),
     )
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      itemsIndexed(app.screenshots, key = { index, url -> "${index}_$url" }) { _, url ->
+      itemsIndexed(app.screenshots, key = { index, url -> "${index}_$url" }) { index, url ->
         val shape = RoundedCornerShape(22.dp)
         Box(
           modifier =
@@ -481,7 +552,15 @@ private fun DetailScreenshotsSection(
             model = url,
             contentDescription = "Ảnh màn hình ${app.name}",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+              Modifier.fillMaxSize()
+                .then(
+                  if (index == 0) {
+                    Modifier.sharedElementIfAvailable("${transitionPrefix}_hero_${app.id}")
+                  } else {
+                    Modifier
+                  }
+                ),
           )
         }
       }

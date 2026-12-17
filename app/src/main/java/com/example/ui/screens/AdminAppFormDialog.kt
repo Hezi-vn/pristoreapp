@@ -1,15 +1,25 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,31 +29,86 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
+import com.example.config.CloudinaryConfig
+import com.example.data.model.AppCategories
 import com.example.data.model.StoreApp
+import com.example.data.remote.CloudinaryUploader
+import com.example.data.remote.ValidatedImageInfo
+import androidx.compose.ui.draw.shadow
 import com.example.ui.components.AppIconImage
+import com.example.ui.components.ApplyLiquidDialogBlur
 import com.example.ui.components.GlassSwitch
+import com.example.ui.components.UpdateGuideDialog
+import com.example.ui.components.liquidGlassSurface
+import com.example.ui.theme.LocalLiquidGlassPalette
+import com.example.ui.theme.UpdateBadgeRed
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.launch
+import okhttp3.Call
 
+private data class ScreenshotUploadTask(
+  val id: String = UUID.randomUUID().toString(),
+  val info: ValidatedImageInfo,
+  val progress: Float = 0f,
+  val uploading: Boolean = true,
+  val error: String? = null,
+  val call: Call? = null,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminAppFormDialog(
   initialApp: StoreApp?,
@@ -55,6 +120,10 @@ fun AdminAppFormDialog(
   onDismiss: () -> Unit,
   onSave: (StoreApp, apkUrl: String) -> Unit,
 ) {
+  val context = LocalContext.current
+  val palette = LocalLiquidGlassPalette.current
+  val scope = rememberCoroutineScope()
+
   val isEdit = initialApp != null
   var name by remember(initialApp) { mutableStateOf(initialApp?.name ?: "") }
   var ownerName by remember(initialApp, defaultOwnerName) {
@@ -66,11 +135,32 @@ fun AdminAppFormDialog(
   }
   var versionName by remember(initialApp) { mutableStateOf(initialApp?.versionName ?: "1.0.0") }
   var sizeText by remember(initialApp) { mutableStateOf(initialApp?.size ?: "") }
-  var category by remember(initialApp) { mutableStateOf(initialApp?.category ?: "Tiện ích") }
-  var icon by remember(initialApp) { mutableStateOf(initialApp?.icon ?: "") }
-  var screenshotsText by remember(initialApp) {
-    mutableStateOf(initialApp?.screenshots?.joinToString("\n") ?: "")
+  var category by remember(initialApp) {
+    mutableStateOf(AppCategories.normalizeOrDefault(initialApp?.category ?: ""))
   }
+  var categoryExpanded by remember { mutableStateOf(false) }
+
+  // Icon upload & editor states
+  var icon by remember(initialApp) { mutableStateOf(initialApp?.icon ?: "") }
+  var editingIconUri by remember { mutableStateOf<Uri?>(null) }
+  var editingIconWarning by remember { mutableStateOf<String?>(null) }
+  var iconSmallWarning by remember { mutableStateOf<String?>(null) }
+  var pendingIconFile by remember { mutableStateOf<File?>(null) }
+  var iconUploading by remember { mutableStateOf(false) }
+  var iconUploadProgress by remember { mutableFloatStateOf(0f) }
+  var iconUploadError by remember { mutableStateOf<String?>(null) }
+  var iconUploadCall by remember { mutableStateOf<Call?>(null) }
+
+  // Screenshots upload & reorder states (max 8)
+  val screenshotUrls = remember(initialApp) {
+    mutableStateListOf<String>().apply {
+      addAll(initialApp?.screenshots?.take(CloudinaryConfig.MAX_SCREENSHOTS) ?: emptyList())
+    }
+  }
+  val screenshotTasks = remember { mutableStateListOf<ScreenshotUploadTask>() }
+  var screenshotError by remember { mutableStateOf<String?>(null) }
+  var screenshotSmallWarning by remember { mutableStateOf<String?>(null) }
+
   var apkUrl by remember(initialApp) { mutableStateOf(initialApkUrl) }
   var ghiChuCapNhat by remember(initialApp) {
     mutableStateOf(initialApp?.ghiChuCapNhat ?: "Phiên bản phát hành đầu tiên.")
@@ -79,6 +169,7 @@ fun AdminAppFormDialog(
   var noiBat by remember(initialApp) { mutableStateOf(initialApp?.noiBat ?: false) }
   var internal by remember(initialApp) { mutableStateOf(initialApp?.internal ?: false) }
   var formError by remember { mutableStateOf<String?>(null) }
+  var showUpdateGuide by remember { mutableStateOf(false) }
 
   LaunchedEffect(initialApkUrl) {
     if (apkUrl.isBlank() && initialApkUrl.isNotBlank()) {
@@ -86,182 +177,635 @@ fun AdminAppFormDialog(
     }
   }
 
+  DisposableEffect(Unit) {
+    onDispose {
+      iconUploadCall?.cancel()
+      screenshotTasks.forEach { it.call?.cancel() }
+      pendingIconFile?.let { runCatching { it.delete() } }
+    }
+  }
+
+  val startIconUpload: (File) -> Unit = { file ->
+    pendingIconFile = file
+    iconUploading = true
+    iconUploadProgress = 0f
+    iconUploadError = null
+    scope.launch {
+      val result =
+        CloudinaryUploader.uploadFileToCloudinary(
+          file = file,
+          fileName = "icon_${System.currentTimeMillis()}.png",
+          mimeType = "image/png",
+          onProgress = { progress -> iconUploadProgress = progress },
+          onCallCreated = { call -> iconUploadCall = call },
+        )
+      iconUploadCall = null
+      iconUploading = false
+      result
+        .onSuccess { secureUrl ->
+          icon = secureUrl
+          runCatching { file.delete() }
+          pendingIconFile = null
+          iconUploadError = null
+        }
+        .onFailure { err ->
+          if (err is CloudinaryUploader.UploadCancelledException) {
+            iconUploadError = "Đã hủy tải icon."
+          } else {
+            iconUploadError = err.localizedMessage ?: "Lỗi mạng khi tải icon lên Cloudinary."
+          }
+        }
+    }
+  }
+
+  val startScreenshotUpload: (ScreenshotUploadTask) -> Unit = { task ->
+    scope.launch {
+      val res =
+        CloudinaryUploader.uploadUriToCloudinary(
+          context = context,
+          info = task.info,
+          onProgress = { p ->
+            val idx = screenshotTasks.indexOfFirst { it.id == task.id }
+            if (idx >= 0) {
+              screenshotTasks[idx] = screenshotTasks[idx].copy(progress = p)
+            }
+          },
+          onCallCreated = { call ->
+            val idx = screenshotTasks.indexOfFirst { it.id == task.id }
+            if (idx >= 0) {
+              screenshotTasks[idx] = screenshotTasks[idx].copy(call = call)
+            }
+          },
+        )
+
+      val idx = screenshotTasks.indexOfFirst { it.id == task.id }
+      res
+        .onSuccess { url ->
+          if (idx >= 0) screenshotTasks.removeAt(idx)
+          if (screenshotUrls.size < CloudinaryConfig.MAX_SCREENSHOTS) {
+            screenshotUrls.add(url)
+          }
+        }
+        .onFailure { err ->
+          if (idx >= 0) {
+            if (err is CloudinaryUploader.UploadCancelledException) {
+              screenshotTasks.removeAt(idx)
+            } else {
+              screenshotTasks[idx] =
+                screenshotTasks[idx].copy(
+                  uploading = false,
+                  call = null,
+                  error = err.localizedMessage ?: "Lỗi tải ảnh lên Cloudinary.",
+                )
+            }
+          }
+        }
+    }
+  }
+
+  val iconPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri == null) return@rememberLauncherForActivityResult
+      scope.launch {
+        iconUploadError = null
+        CloudinaryUploader.validateImageUri(context, uri)
+          .onSuccess { validated ->
+            editingIconWarning = validated.smallWarning
+            iconSmallWarning = validated.smallWarning
+            editingIconUri = validated.uri
+          }
+          .onFailure { err ->
+            iconUploadError = err.localizedMessage ?: "Ảnh icon không hợp lệ."
+          }
+      }
+    }
+
+  val screenshotsPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+      if (uris.isEmpty()) return@rememberLauncherForActivityResult
+      scope.launch {
+        screenshotError = null
+        val remaining =
+          (CloudinaryConfig.MAX_SCREENSHOTS - screenshotUrls.size - screenshotTasks.size)
+            .coerceAtLeast(0)
+        if (remaining == 0) {
+          screenshotError = "Đã đạt tối đa ${CloudinaryConfig.MAX_SCREENSHOTS} ảnh màn hình."
+          return@launch
+        }
+        if (uris.size > remaining) {
+          screenshotError = "Chỉ lấy thêm $remaining ảnh để đủ tối đa ${CloudinaryConfig.MAX_SCREENSHOTS} ảnh."
+        }
+        uris.take(remaining).forEach { uri ->
+          CloudinaryUploader.validateImageUri(context, uri)
+            .onSuccess { validated ->
+              if (validated.smallWarning != null) {
+                screenshotSmallWarning = validated.smallWarning
+              }
+              val task = ScreenshotUploadTask(info = validated)
+              screenshotTasks.add(task)
+              startScreenshotUpload(task)
+            }
+            .onFailure { err ->
+              screenshotError = err.localizedMessage ?: "Có ảnh không hợp lệ (chỉ jpg/png/webp <= 10MB)."
+            }
+        }
+      }
+    }
+
+  val anyImageUploading = iconUploading || screenshotTasks.any { it.uploading }
+
   Dialog(
-    onDismissRequest = { if (!isSaving) onDismiss() },
+    onDismissRequest = { if (!isSaving && !anyImageUploading) onDismiss() },
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    ApplyLiquidDialogBlur()
     BoxWithConstraints(
       modifier = Modifier.fillMaxSize().padding(16.dp),
       contentAlignment = Alignment.Center,
     ) {
-      Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
+      val shape = RoundedCornerShape(28.dp)
+      Box(
         modifier =
-          Modifier.widthIn(max = 660.dp)
+          Modifier.widthIn(max = 680.dp)
             .fillMaxWidth()
-            .heightIn(max = (maxHeight * 0.94f).coerceAtMost(720.dp)),
+            .heightIn(max = (maxHeight * 0.94f).coerceAtMost(760.dp))
+            .shadow(
+              elevation = 18.dp,
+              shape = shape,
+              ambientColor = palette.shadowColor,
+              spotColor = palette.shadowColor,
+            )
+            .clip(shape)
+            .liquidGlassSurface(
+              hazeState = null,
+              palette = palette,
+              elevated = true,
+            )
+            .border(
+              width = 1.dp,
+              brush = Brush.verticalGradient(listOf(palette.glassBorderTop, palette.glassBorderBottom)),
+              shape = shape,
+            ),
       ) {
-      Column(modifier = Modifier.padding(20.dp)) {
-        Text(
-          text = if (isEdit) "Chỉnh sửa ứng dụng" else "Thêm ứng dụng mới",
-          style = MaterialTheme.typography.headlineSmall,
-          fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(12.dp))
-
-        Column(
-          modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIconImage(
-              iconUrl = icon.trim(),
-              contentDescription = "Xem trước icon",
-              size = 56.dp,
-              cornerRadius = 14.dp,
+        Column(modifier = Modifier.padding(20.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = if (isEdit) "Chỉnh sửa ứng dụng" else "Thêm ứng dụng mới",
+              style = MaterialTheme.typography.headlineSmall,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(12.dp))
-            OutlinedTextField(
-              value = icon,
-              onValueChange = { icon = it },
-              label = { Text("Link ảnh Icon (Cloudinary / Storage)") },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("form_icon_url"),
-            )
+            TextButton(
+              onClick = { showUpdateGuide = true },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("form_update_guide_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.HelpOutline,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(Modifier.width(4.dp))
+              Text("Hướng dẫn")
+            }
           }
+          Spacer(Modifier.height(10.dp))
 
-          OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Tên ứng dụng *") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("form_app_name"),
-          )
+          Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            // ICON SECTION (SAF -> Chỉnh icon -> Cloudinary)
+            Column(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(20.dp))
+                  .background(palette.pillTrack.copy(alpha = 0.55f))
+                  .border(0.8.dp, palette.glassBorderTop, RoundedCornerShape(20.dp))
+                  .padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                AppIconImage(
+                  iconUrl = icon.trim(),
+                  contentDescription = "Xem trước icon",
+                  size = 64.dp,
+                  cornerRadius = 15.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Icon ứng dụng (1 ảnh vuông)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  Text(
+                    text =
+                      if (icon.isBlank()) "JPG/PNG/WebP tối đa 10 MB"
+                      else "Đã sẵn sàng đường dẫn Cloudinary",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                OutlinedButton(
+                  onClick = { iconPickerLauncher.launch(arrayOf("image/*")) },
+                  enabled = !iconUploading && !isSaving,
+                  shape = CircleShape,
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("form_pick_icon_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  Text("Chọn ảnh")
+                }
+              }
 
-          OutlinedTextField(
-            value = ownerName,
-            onValueChange = { ownerName = it },
-            label = { Text("Nhà phát triển *") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("form_developer"),
-          )
+              if (!iconSmallWarning.isNullOrBlank()) {
+                Text(
+                  text = iconSmallWarning!!,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color(0xFFFF9500),
+                )
+              }
 
-          OutlinedTextField(
-            value = packageName,
-            onValueChange = { packageName = it },
-            label = { Text("Package Name * (vd: com.abc.game)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("form_package_name"),
-          )
+              if (iconUploading) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  LinearProgressIndicator(
+                    progress = { iconUploadProgress },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text = "Đang tải icon lên Cloudinary… ${(iconUploadProgress * 100).toInt()}%",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = palette.accentBlue,
+                    )
+                    TextButton(
+                      onClick = { iconUploadCall?.cancel() },
+                      modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                      Text("Hủy", color = UpdateBadgeRed)
+                    }
+                  }
+                }
+              }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              if (iconUploadError != null) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = iconUploadError!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                  )
+                  if (pendingIconFile?.exists() == true) {
+                    TextButton(
+                      onClick = { startIconUpload(pendingIconFile!!) },
+                      modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Spacer(Modifier.width(4.dp))
+                      Text("Thử lại")
+                    }
+                  }
+                }
+              }
+            }
+
             OutlinedTextField(
-              value = versionCodeText,
-              onValueChange = { input ->
-                versionCodeText = input.filter { it.isDigit() }
-              },
-              label = { Text("Version Code *") },
+              value = name,
+              onValueChange = { name = it },
+              label = { Text("Tên ứng dụng *") },
               singleLine = true,
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              modifier = Modifier.weight(1f).testTag("form_version_code"),
+              modifier = Modifier.fillMaxWidth().testTag("form_app_name"),
             )
-            OutlinedTextField(
-              value = versionName,
-              onValueChange = { versionName = it },
-              label = { Text("Version Name *") },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("form_version_name"),
-            )
-          }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+              value = ownerName,
+              onValueChange = { ownerName = it },
+              label = { Text("Nhà phát triển *") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("form_developer"),
+            )
+
+            OutlinedTextField(
+              value = packageName,
+              onValueChange = { packageName = it },
+              label = { Text("Package Name * (vd: com.abc.game)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("form_package_name"),
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              OutlinedTextField(
+                value = versionCodeText,
+                onValueChange = { input ->
+                  versionCodeText = input.filter { it.isDigit() }
+                },
+                label = { Text("Version Code *") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f).testTag("form_version_code"),
+              )
+              OutlinedTextField(
+                value = versionName,
+                onValueChange = { versionName = it },
+                label = { Text("Version Name *") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("form_version_name"),
+              )
+            }
+
             OutlinedTextField(
               value = sizeText,
               onValueChange = { sizeText = it },
               label = { Text("Dung lượng * (vd: 25 MB)") },
               singleLine = true,
-              modifier = Modifier.weight(1f).testTag("form_size"),
+              modifier = Modifier.fillMaxWidth().testTag("form_size"),
             )
-            OutlinedTextField(
-              value = category,
-              onValueChange = { category = it },
-              label = { Text("Danh mục *") },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("form_category"),
-            )
-          }
 
-          OutlinedTextField(
-            value = apkUrl,
-            onValueChange = { apkUrl = it },
-            label = {
-              Text(
-                if (isLoadingUrl) "Đang tải link APK bảo mật…"
-                else "Link tải APK trực tiếp * (https://...)"
+            val selectedCategoryItem = remember(category) { AppCategories.findByName(category) }
+            ExposedDropdownMenuBox(
+              expanded = categoryExpanded,
+              onExpandedChange = { categoryExpanded = !categoryExpanded },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              OutlinedTextField(
+                value = selectedCategoryItem.name,
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                label = { Text("Danh mục *") },
+                leadingIcon = {
+                  Box(
+                    modifier =
+                      Modifier.size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(selectedCategoryItem.tintColor.copy(alpha = 0.16f))
+                        .border(
+                          0.8.dp,
+                          selectedCategoryItem.tintColor.copy(alpha = 0.35f),
+                          RoundedCornerShape(9.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = selectedCategoryItem.icon,
+                      contentDescription = null,
+                      tint = selectedCategoryItem.tintColor,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                },
+                trailingIcon = {
+                  ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded)
+                },
+                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                modifier =
+                  Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    .fillMaxWidth()
+                    .testTag("form_category"),
               )
-            },
-            singleLine = true,
-            trailingIcon =
-              if (isLoadingUrl) {
-                { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) }
-              } else null,
-            modifier = Modifier.fillMaxWidth().testTag("form_apk_url"),
-          )
 
-          OutlinedTextField(
-            value = ghiChuCapNhat,
-            onValueChange = { ghiChuCapNhat = it },
-            label = { Text("Ghi chú cập nhật (Có gì mới) *") },
-            minLines = 2,
-            maxLines = 4,
-            modifier = Modifier.fillMaxWidth().testTag("form_whats_new"),
-          )
-
-          OutlinedTextField(
-            value = screenshotsText,
-            onValueChange = { screenshotsText = it },
-            label = { Text("Link ảnh màn hình (mỗi dòng 1 URL)") },
-            minLines = 2,
-            maxLines = 4,
-            modifier = Modifier.fillMaxWidth().testTag("form_screenshots"),
-          )
-
-          OutlinedTextField(
-            value = description,
-            onValueChange = { description = it },
-            label = { Text("Mô tả chi tiết") },
-            minLines = 3,
-            maxLines = 6,
-            modifier = Modifier.fillMaxWidth().testTag("form_description"),
-          )
-
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "Nổi bật trên tab Hôm nay",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-              )
-              Text(
-                text = "Hiển thị dạng thẻ lớn ở trang chủ",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+              ExposedDropdownMenu(
+                expanded = categoryExpanded,
+                onDismissRequest = { categoryExpanded = false },
+                modifier = Modifier.heightIn(max = 320.dp),
+              ) {
+                AppCategories.ALL.forEachIndexed { index, item ->
+                  DropdownMenuItem(
+                    text = {
+                      Text(
+                        text = item.name,
+                        fontWeight = if (item.name == category) FontWeight.Bold else FontWeight.Normal,
+                      )
+                    },
+                    leadingIcon = {
+                      Box(
+                        modifier =
+                          Modifier.size(30.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(item.tintColor.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        Icon(
+                          imageVector = item.icon,
+                          contentDescription = null,
+                          tint = item.tintColor,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                    },
+                    onClick = {
+                      category = item.name
+                      categoryExpanded = false
+                    },
+                    modifier = Modifier.testTag("form_category_option_$index"),
+                  )
+                }
+              }
             }
-            GlassSwitch(
-              checked = noiBat,
-              onCheckedChange = { noiBat = it },
-              testTag = "form_featured_switch",
-            )
-          }
 
-          if (allowInternalToggle) {
+            OutlinedTextField(
+              value = apkUrl,
+              onValueChange = { apkUrl = it },
+              label = {
+                Text(
+                  if (isLoadingUrl) "Đang tải link APK bảo mật…"
+                  else "Link tải APK hoặc Google Drive * (https://...)"
+                )
+              },
+              singleLine = true,
+              trailingIcon =
+                if (isLoadingUrl) {
+                  { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) }
+                } else null,
+              modifier = Modifier.fillMaxWidth().testTag("form_apk_url"),
+            )
+
+            OutlinedTextField(
+              value = ghiChuCapNhat,
+              onValueChange = { ghiChuCapNhat = it },
+              label = { Text("Ghi chú cập nhật (Có gì mới) *") },
+              minLines = 2,
+              maxLines = 4,
+              modifier = Modifier.fillMaxWidth().testTag("form_whats_new"),
+            )
+
+            // SCREENSHOTS SECTION (Max 8, Cloudinary SAF upload, drag-to-reorder, tap-to-delete)
+            Column(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(20.dp))
+                  .background(palette.pillTrack.copy(alpha = 0.55f))
+                  .border(0.8.dp, palette.glassBorderTop, RoundedCornerShape(20.dp))
+                  .padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Ảnh màn hình (${screenshotUrls.size}/${CloudinaryConfig.MAX_SCREENSHOTS})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  Text(
+                    text = "Nhấn giữ kéo để đổi thứ tự • Bấm × để xóa",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                OutlinedButton(
+                  onClick = { screenshotsPickerLauncher.launch(arrayOf("image/*")) },
+                  enabled =
+                    (screenshotUrls.size + screenshotTasks.size) < CloudinaryConfig.MAX_SCREENSHOTS &&
+                      !isSaving,
+                  shape = CircleShape,
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("form_pick_screenshots_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  Text("Chọn ảnh")
+                }
+              }
+
+              if (!screenshotSmallWarning.isNullOrBlank()) {
+                Text(
+                  text = screenshotSmallWarning!!,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color(0xFFFF9500),
+                )
+              }
+
+              if (screenshotError != null) {
+                Text(
+                  text = screenshotError!!,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
+
+              screenshotTasks.forEach { task ->
+                Column(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .clip(RoundedCornerShape(14.dp))
+                      .background(palette.glassFill)
+                      .padding(horizontal = 10.dp, vertical = 8.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = task.info.fileName,
+                      style = MaterialTheme.typography.labelMedium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                    if (task.uploading) {
+                      TextButton(
+                        onClick = { task.call?.cancel() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                      ) {
+                        Text("Hủy", color = UpdateBadgeRed)
+                      }
+                    } else if (task.error != null) {
+                      TextButton(
+                        onClick = {
+                          val idx = screenshotTasks.indexOfFirst { it.id == task.id }
+                          if (idx >= 0) {
+                            val retried = task.copy(uploading = true, progress = 0f, error = null)
+                            screenshotTasks[idx] = retried
+                            startScreenshotUpload(retried)
+                          }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                      ) {
+                        Text("Thử lại")
+                      }
+                      IconButton(
+                        onClick = { screenshotTasks.removeAll { it.id == task.id } },
+                      ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Xóa tác vụ")
+                      }
+                    }
+                  }
+                  if (task.uploading) {
+                    LinearProgressIndicator(
+                      progress = { task.progress },
+                      modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                    )
+                  } else if (task.error != null) {
+                    Text(
+                      text = task.error,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.error,
+                    )
+                  }
+                }
+              }
+
+              if (screenshotUrls.isNotEmpty()) {
+                ReorderableScreenshotStrip(
+                  urls = screenshotUrls,
+                  onSwap = { from, to ->
+                    if (from in screenshotUrls.indices && to in screenshotUrls.indices && from != to) {
+                      val item = screenshotUrls.removeAt(from)
+                      screenshotUrls.add(to, item)
+                    }
+                  },
+                  onRemove = { index ->
+                    if (index in screenshotUrls.indices) {
+                      screenshotUrls.removeAt(index)
+                    }
+                  },
+                )
+              }
+            }
+
+            OutlinedTextField(
+              value = description,
+              onValueChange = { description = it },
+              label = { Text("Mô tả chi tiết") },
+              minLines = 3,
+              maxLines = 6,
+              modifier = Modifier.fillMaxWidth().testTag("form_description"),
+            )
+
             Row(
               modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -269,116 +813,286 @@ fun AdminAppFormDialog(
             ) {
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Nội bộ",
+                  text = "Nổi bật trên tab Hôm nay",
                   style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                  text = "Chỉ quản trị viên mới có thể tải về và cài đặt",
+                  text = "Hiển thị dạng thẻ lớn ở trang chủ",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
               GlassSwitch(
-                checked = internal,
-                onCheckedChange = { internal = it },
-                testTag = "form_internal_switch",
+                checked = noiBat,
+                onCheckedChange = { noiBat = it },
+                testTag = "form_featured_switch",
               )
             }
-          }
-        }
 
-        if (formError != null) {
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text = formError!!,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-          )
-        }
-
-        Spacer(Modifier.height(14.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End,
-        ) {
-          TextButton(
-            onClick = onDismiss,
-            enabled = !isSaving,
-          ) {
-            Text("Hủy")
-          }
-          Spacer(Modifier.width(8.dp))
-          Button(
-            onClick = {
-              val vCode = versionCodeText.toLongOrNull()
-              val cleanPkg = packageName.trim()
-              val cleanApk = apkUrl.trim()
-              when {
-                name.isBlank() -> formError = "Vui lòng nhập tên ứng dụng."
-                ownerName.isBlank() -> formError = "Vui lòng nhập tên nhà phát triển."
-                cleanPkg.length < 3 || !cleanPkg.contains(".") ->
-                  formError = "Package Name phải đúng định dạng (ví dụ: com.abc.app)."
-                vCode == null || vCode < 1L ->
-                  formError = "Version Code phải là số nguyên lớn hơn 0."
-                versionName.isBlank() -> formError = "Vui lòng nhập Version Name."
-                sizeText.isBlank() -> formError = "Vui lòng nhập dung lượng APK."
-                category.isBlank() -> formError = "Vui lòng nhập danh mục."
-                !cleanApk.startsWith("http://") && !cleanApk.startsWith("https://") ->
-                  formError = "Link tải APK phải bắt đầu bằng http:// hoặc https://."
-                ghiChuCapNhat.isBlank() ->
-                  formError = "Vui lòng nhập ghi chú cập nhật (Có gì mới)."
-                else -> {
-                  formError = null
-                  val screenshotList =
-                    screenshotsText
-                      .lines()
-                      .map { it.trim() }
-                      .filter { it.startsWith("http://") || it.startsWith("https://") }
-                      .take(12)
-                  onSave(
-                    (initialApp ?: StoreApp()).copy(
-                      name = name.trim(),
-                      ownerName = ownerName.trim(),
-                      packageName = cleanPkg,
-                      versionCode = vCode,
-                      versionName = versionName.trim(),
-                      size = sizeText.trim(),
-                      category = category.trim(),
-                      icon = icon.trim(),
-                      screenshots = screenshotList,
-                      ghiChuCapNhat = ghiChuCapNhat.trim(),
-                      description = description.trim(),
-                      noiBat = noiBat,
-                      internal = if (allowInternalToggle) internal else false,
-                    ),
-                    cleanApk,
+            if (allowInternalToggle) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Nội bộ",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Text(
+                    text = "Chỉ quản trị viên mới có thể tải về và cài đặt",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
+                GlassSwitch(
+                  checked = internal,
+                  onCheckedChange = { internal = it },
+                  testTag = "form_internal_switch",
+                )
               }
-            },
-            enabled = !isSaving && !isLoadingUrl,
-            shape = CircleShape,
-            modifier = Modifier.testTag("form_save_button"),
+            }
+          }
+
+          if (formError != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+              text = formError!!,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
+
+          Spacer(Modifier.height(14.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            if (isSaving) {
-              CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onPrimary,
-              )
-            } else {
-              Text(
+            TextButton(
+              onClick = onDismiss,
+              enabled = !isSaving && !anyImageUploading,
+              modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+              Text("Hủy")
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+              onClick = {
+                val vCode = versionCodeText.toLongOrNull()
+                val cleanPkg = packageName.trim()
+                val cleanApk = apkUrl.trim()
                 when {
-                  isEdit -> "Lưu thay đổi"
-                  allowInternalToggle -> "Đăng ứng dụng"
-                  else -> "Gửi duyệt"
+                  anyImageUploading ->
+                    formError = "Vui lòng đợi quá trình tải ảnh lên Cloudinary hoàn tất."
+                  name.isBlank() -> formError = "Vui lòng nhập tên ứng dụng."
+                  ownerName.isBlank() -> formError = "Vui lòng nhập tên nhà phát triển."
+                  cleanPkg.length < 3 || !cleanPkg.contains(".") ->
+                    formError = "Package Name phải đúng định dạng (ví dụ: com.abc.app)."
+                  vCode == null || vCode < 1L ->
+                    formError = "Version Code phải là số nguyên lớn hơn 0."
+                  versionName.isBlank() -> formError = "Vui lòng nhập Version Name."
+                  sizeText.isBlank() -> formError = "Vui lòng nhập dung lượng APK."
+                  category !in AppCategories.NAMES ->
+                    formError = "Vui lòng chọn danh mục trong danh sách."
+                  !cleanApk.startsWith("http://") && !cleanApk.startsWith("https://") ->
+                    formError = "Link tải APK phải bắt đầu bằng http:// hoặc https://."
+                  ghiChuCapNhat.isBlank() ->
+                    formError = "Vui lòng nhập ghi chú cập nhật (Có gì mới)."
+                  else -> {
+                    formError = null
+                    onSave(
+                      (initialApp ?: StoreApp()).copy(
+                        name = name.trim(),
+                        ownerName = ownerName.trim(),
+                        packageName = cleanPkg,
+                        versionCode = vCode,
+                        versionName = versionName.trim(),
+                        size = sizeText.trim(),
+                        category = category.trim(),
+                        icon = icon.trim(),
+                        screenshots = screenshotUrls.take(CloudinaryConfig.MAX_SCREENSHOTS),
+                        ghiChuCapNhat = ghiChuCapNhat.trim(),
+                        description = description.trim(),
+                        noiBat = noiBat,
+                        internal = if (allowInternalToggle) internal else false,
+                      ),
+                      cleanApk,
+                    )
+                  }
                 }
-              )
+              },
+              enabled = !isSaving && !isLoadingUrl && !anyImageUploading,
+              shape = CircleShape,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("form_save_button"),
+            ) {
+              if (isSaving) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(18.dp),
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                )
+              } else {
+                Text(
+                  when {
+                    isEdit -> "Lưu thay đổi"
+                    allowInternalToggle -> "Đăng ứng dụng"
+                    else -> "Gửi duyệt"
+                  }
+                )
+              }
             }
           }
         }
       }
+    }
+  }
+
+  if (editingIconUri != null) {
+    IconEditorDialog(
+      sourceUri = editingIconUri!!,
+      smallWarning = editingIconWarning,
+      onDismiss = { editingIconUri = null },
+      onConfirmExportedFile = { pngFile ->
+        editingIconUri = null
+        startIconUpload(pngFile)
+      },
+    )
+  }
+
+  if (showUpdateGuide) {
+    UpdateGuideDialog(
+      onDismiss = { showUpdateGuide = false },
+      focusPublisherSection = true,
+    )
+  }
+}
+
+@Composable
+private fun ReorderableScreenshotStrip(
+  urls: List<String>,
+  onSwap: (from: Int, to: Int) -> Unit,
+  onRemove: (index: Int) -> Unit,
+) {
+  val palette = LocalLiquidGlassPalette.current
+  val density = LocalDensity.current
+  val cardWidth = 92.dp
+  val spacing = 10.dp
+  val stepPx = with(density) { (cardWidth + spacing).toPx() }
+
+  var draggingIndex by remember { mutableIntStateOf(-1) }
+  var dragOffsetX by remember { mutableFloatStateOf(0f) }
+
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(spacing),
+  ) {
+    urls.forEachIndexed { index, url ->
+      val isDragging = draggingIndex == index
+      Box(
+        modifier =
+          Modifier.zIndex(if (isDragging) 10f else 0f)
+            .graphicsLayer {
+              translationX = if (isDragging) dragOffsetX else 0f
+              scaleX = if (isDragging) 1.05f else 1f
+              scaleY = if (isDragging) 1.05f else 1f
+            }
+            .width(cardWidth)
+            .height(148.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.glassFill)
+            .border(
+              width = if (isDragging) 2.dp else 1.dp,
+              color = if (isDragging) palette.accentBlue else palette.glassBorderTop,
+              shape = RoundedCornerShape(16.dp),
+            )
+            .pointerInput(urls.size, index) {
+              detectDragGesturesAfterLongPress(
+                onDragStart = {
+                  draggingIndex = index
+                  dragOffsetX = 0f
+                },
+                onDragCancel = {
+                  draggingIndex = -1
+                  dragOffsetX = 0f
+                },
+                onDragEnd = {
+                  draggingIndex = -1
+                  dragOffsetX = 0f
+                },
+                onDrag = { change, dragAmount ->
+                  change.consume()
+                  dragOffsetX += dragAmount.x
+                  val current = draggingIndex
+                  if (current >= 0) {
+                    if (dragOffsetX > stepPx * 0.55f && current < urls.lastIndex) {
+                      onSwap(current, current + 1)
+                      draggingIndex = current + 1
+                      dragOffsetX -= stepPx
+                    } else if (dragOffsetX < -stepPx * 0.55f && current > 0) {
+                      onSwap(current, current - 1)
+                      draggingIndex = current - 1
+                      dragOffsetX += stepPx
+                    }
+                  }
+                },
+              )
+            },
+      ) {
+        AsyncImage(
+          model = url,
+          contentDescription = "Ảnh màn hình ${index + 1}",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+
+        Box(
+          modifier =
+            Modifier.align(Alignment.BottomStart)
+              .padding(6.dp)
+              .clip(CircleShape)
+              .background(Color.Black.copy(alpha = 0.55f))
+              .padding(horizontal = 7.dp, vertical = 2.dp),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Rounded.DragIndicator,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(12.dp),
+            )
+            Text(
+              text = "${index + 1}",
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+
+        IconButton(
+          onClick = { onRemove(index) },
+          modifier = Modifier.align(Alignment.TopEnd),
+        ) {
+          Box(
+            modifier =
+              Modifier.size(26.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.65f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = "Xóa ảnh màn hình ${index + 1}",
+              tint = Color.White,
+              modifier = Modifier.size(15.dp),
+            )
+          }
+        }
       }
     }
   }

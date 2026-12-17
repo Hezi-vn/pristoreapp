@@ -1,15 +1,38 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val DisplayFontFamily = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
-val BodyFontFamily = FontFamily(Font(R.font.inter, FontWeight.Normal))
+@OptIn(ExperimentalTextApi::class)
+private fun variableFontFamily(resId: Int): FontFamily {
+  val supportedWeights =
+    listOf(
+      FontWeight.Normal,
+      FontWeight.Medium,
+      FontWeight.SemiBold,
+      FontWeight.Bold,
+      FontWeight.ExtraBold,
+    )
+  return FontFamily(
+    supportedWeights.map { weight ->
+      Font(
+        resId = resId,
+        weight = weight,
+        variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+      )
+    }
+  )
+}
+
+val DisplayFontFamily = variableFontFamily(R.font.plus_jakarta_sans)
+val BodyFontFamily = variableFontFamily(R.font.inter)
 
 val PriStoreTypography =
   Typography(
@@ -97,7 +120,7 @@ val PriStoreTypography =
       TextStyle(
         fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
       ),
   )

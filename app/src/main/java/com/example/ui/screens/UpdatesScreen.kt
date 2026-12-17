@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,26 +10,36 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,14 +54,19 @@ import com.example.data.model.DownloadState
 import com.example.data.model.UiState
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.EmptyGlassState
+import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.InternalAppBadge
 import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.StoreScreenHeader
+import com.example.ui.components.UpdateGuideDialog
 import com.example.ui.components.formatTimestampVi
+import com.example.ui.components.hazeSourceIfSupported
+import com.example.ui.components.rememberLiquidHazeState
+import com.example.ui.components.sharedElementIfAvailable
 import com.example.ui.theme.SuccessGreen
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatesScreen(
   appsState: UiState<List<AppWithStatus>>,
@@ -62,13 +74,21 @@ fun UpdatesScreen(
   isRefreshing: Boolean,
   onRefresh: () -> Unit,
   onUpdateAll: (List<AppWithStatus>) -> Unit,
-  onAppClick: (AppWithStatus) -> Unit,
+  onAppClick: (AppWithStatus, String) -> Unit,
   onActionClick: (AppWithStatus) -> Unit,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier = Modifier,
-  bottomContentPadding: Dp = 112.dp,
+  bottomContentPadding: Dp = 116.dp,
 ) {
+  var showUpdateGuide by remember { mutableStateOf(false) }
+  val screenHazeState = rememberLiquidHazeState()
+  val listState = rememberLazyListState()
+  val showFloatingHeader by
+    remember {
+      derivedStateOf {
+        listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32
+      }
+    }
+
   PullToRefreshBox(
     isRefreshing = isRefreshing,
     onRefresh = onRefresh,
@@ -113,7 +133,8 @@ fun UpdatesScreen(
             appsState.data.filter { it.installStatus is AppInstallStatus.UpdateAvailable }
 
           LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            modifier = Modifier.fillMaxSize().hazeSourceIfSupported(screenHazeState),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -124,9 +145,22 @@ fun UpdatesScreen(
                 subtitle =
                   if (updates.isEmpty()) "Đã kiểm tra thiết bị"
                   else "${updates.size} bản cập nhật khả dụng",
-                trailingContent =
-                  if (updates.isNotEmpty()) {
-                    {
+                trailingContent = {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    IconButton(
+                      onClick = { showUpdateGuide = true },
+                      modifier = Modifier.testTag("updates_guide_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.HelpOutline,
+                        contentDescription = "Hướng dẫn cập nhật app",
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    }
+                    if (updates.isNotEmpty()) {
                       Button(
                         onClick = { onUpdateAll(updates) },
                         shape = CircleShape,
@@ -134,7 +168,7 @@ fun UpdatesScreen(
                           ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary
                           ),
-                        modifier = Modifier.testTag("update_all_button"),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("update_all_button"),
                       ) {
                         Text(
                           text = "Cập nhật tất cả",
@@ -143,7 +177,8 @@ fun UpdatesScreen(
                         )
                       }
                     }
-                  } else null,
+                  }
+                },
                 modifier = Modifier.widthIn(max = maxContentWidth),
               )
             }
@@ -176,6 +211,21 @@ fun UpdatesScreen(
                       style = MaterialTheme.typography.bodyMedium,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedButton(
+                      onClick = { showUpdateGuide = true },
+                      shape = CircleShape,
+                      modifier =
+                        Modifier.heightIn(min = 48.dp).testTag("empty_updates_guide_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.HelpOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Spacer(Modifier.width(6.dp))
+                      Text("Xem hướng dẫn cập nhật app")
+                    }
                   }
                 }
               }
@@ -184,10 +234,8 @@ fun UpdatesScreen(
                 UpdateItemCard(
                   item = item,
                   isAdmin = isAdmin,
-                  onAppClick = onAppClick,
+                  onAppClick = { onAppClick(it, "updates") },
                   onActionClick = onActionClick,
-                  sharedTransitionScope = sharedTransitionScope,
-                  animatedVisibilityScope = animatedVisibilityScope,
                   modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
                 )
               }
@@ -202,10 +250,8 @@ fun UpdatesScreen(
                     UpdateItemCard(
                       item = item,
                       isAdmin = isAdmin,
-                      onAppClick = onAppClick,
+                      onAppClick = { onAppClick(it, "updates") },
                       onActionClick = onActionClick,
-                      sharedTransitionScope = sharedTransitionScope,
-                      animatedVisibilityScope = animatedVisibilityScope,
                       modifier = Modifier.weight(1f),
                     )
                   }
@@ -216,38 +262,54 @@ fun UpdatesScreen(
               }
             }
           }
+
+          FloatingLiquidScrolledBar(
+            visible = showFloatingHeader,
+            title = "Cập nhật",
+            hazeState = screenHazeState,
+            trailingContent = {
+              IconButton(
+                onClick = { showUpdateGuide = true },
+                modifier = Modifier.testTag("scrolled_updates_guide_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.HelpOutline,
+                  contentDescription = "Hướng dẫn cập nhật app",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+          )
         }
       }
     }
   }
+
+  if (showUpdateGuide) {
+    UpdateGuideDialog(
+      onDismiss = { showUpdateGuide = false },
+      focusPublisherSection = isAdmin,
+    )
+  }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun UpdateItemCard(
   item: AppWithStatus,
   isAdmin: Boolean,
   onAppClick: (AppWithStatus) -> Unit,
   onActionClick: (AppWithStatus) -> Unit,
-  sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier = Modifier,
 ) {
   val status = item.installStatus as? AppInstallStatus.UpdateAvailable ?: return
   val app = item.app
   val isInternalBlocked = app.internal && !isAdmin
-  with(sharedTransitionScope) {
-    LiquidGlassCard(
-      onClick = { onAppClick(item) },
-      shape = RoundedCornerShape(24.dp),
-      modifier =
-        modifier
-          .testTag("update_card_${app.id}")
-          .sharedBounds(
-            sharedContentState = rememberSharedContentState(key = "card_${app.id}"),
-            animatedVisibilityScope = animatedVisibilityScope,
-          ),
-    ) {
+  LiquidGlassCard(
+    onClick = { onAppClick(item) },
+    shape = RoundedCornerShape(24.dp),
+    modifier = modifier.testTag("update_card_${app.id}"),
+  ) {
       Column(modifier = Modifier.fillMaxWidth()) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -258,11 +320,7 @@ private fun UpdateItemCard(
             contentDescription = app.name,
             size = 58.dp,
             cornerRadius = 15.dp,
-            modifier =
-              Modifier.sharedElement(
-                state = rememberSharedContentState(key = "icon_${app.id}"),
-                animatedVisibilityScope = animatedVisibilityScope,
-              ),
+            modifier = Modifier.sharedElementIfAvailable("updates_icon_${app.id}"),
           )
           Spacer(Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
@@ -276,12 +334,7 @@ private fun UpdateItemCard(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier =
-                  Modifier.weight(1f, fill = false)
-                    .sharedElement(
-                      state = rememberSharedContentState(key = "title_${app.id}"),
-                      animatedVisibilityScope = animatedVisibilityScope,
-                    ),
+                modifier = Modifier.weight(1f, fill = false),
               )
               if (app.internal) {
                 InternalAppBadge()
@@ -354,5 +407,4 @@ private fun UpdateItemCard(
         }
       }
     }
-  }
 }

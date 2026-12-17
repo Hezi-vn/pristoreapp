@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.config.AdminConfig
 import com.example.data.auth.AuthManager
@@ -80,8 +83,13 @@ import com.example.data.model.DevRequest
 import com.example.data.model.DeveloperProfile
 import com.example.data.model.StoreApp
 import com.example.data.model.UserRole
+import com.example.ui.components.ApplyLiquidDialogBlur
+import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.StoreScreenHeader
+import com.example.ui.components.UpdateGuideDialog
+import com.example.ui.components.hazeSourceIfSupported
+import com.example.ui.components.rememberLiquidHazeState
 import com.example.ui.theme.LiquidGlassPalette
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.UpdateBadgeRed
@@ -140,6 +148,7 @@ fun AccountScreen(
   var inspectingPendingApp by remember { mutableStateOf<StoreApp?>(null) }
   var rejectingApp by remember { mutableStateOf<StoreApp?>(null) }
   var creatingDevForRequest by remember { mutableStateOf<DevRequest?>(null) }
+  var showUpdateGuide by remember { mutableStateOf(false) }
 
   LaunchedEffect(showAppForm, editingApp?.id) {
     val target = editingApp
@@ -231,6 +240,7 @@ fun AccountScreen(
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val isWideLayout = maxWidth >= 620.dp
+    val screenHazeState = rememberLiquidHazeState()
 
     if (isWideLayout) {
       Column(
@@ -287,6 +297,7 @@ fun AccountScreen(
                   showAppForm = true
                 },
                 onDeleteApp = { pendingDeleteApp = it },
+                onOpenUpdateGuide = { showUpdateGuide = true },
                 maxCardWidth = 1200.dp,
               )
             }
@@ -312,6 +323,7 @@ fun AccountScreen(
                 onApprovePending = onApproveApp,
                 onRejectPending = { rejectingApp = it },
                 onCreateDevAccount = { creatingDevForRequest = it },
+                onOpenUpdateGuide = { showUpdateGuide = true },
                 maxCardWidth = 1200.dp,
               )
             }
@@ -319,19 +331,29 @@ fun AccountScreen(
         }
       }
     } else {
-      LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        item {
-          StoreScreenHeader(
-            title = "Tài khoản",
-            subtitle = roleSubtitle,
-            modifier = Modifier.widthIn(max = 640.dp),
-          )
+      val listState = rememberLazyListState()
+      val showFloatingHeader by
+        remember {
+          derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32
+          }
         }
+
+      Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+          state = listState,
+          modifier = Modifier.fillMaxSize().hazeSourceIfSupported(screenHazeState),
+          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          item {
+            StoreScreenHeader(
+              title = "Tài khoản",
+              subtitle = roleSubtitle,
+              modifier = Modifier.widthIn(max = 640.dp),
+            )
+          }
 
         item {
           profileCardContent(Modifier.fillMaxWidth().widthIn(max = 640.dp))
@@ -361,6 +383,7 @@ fun AccountScreen(
               showAppForm = true
             },
             onDeleteApp = { pendingDeleteApp = it },
+            onOpenUpdateGuide = { showUpdateGuide = true },
           )
         }
 
@@ -385,8 +408,16 @@ fun AccountScreen(
             onApprovePending = onApproveApp,
             onRejectPending = { rejectingApp = it },
             onCreateDevAccount = { creatingDevForRequest = it },
+            onOpenUpdateGuide = { showUpdateGuide = true },
           )
         }
+      }
+        FloatingLiquidScrolledBar(
+          visible = showFloatingHeader,
+          title = "Tài khoản",
+          hazeState = screenHazeState,
+          modifier = Modifier.align(Alignment.TopCenter),
+        )
       }
     }
   }
@@ -485,7 +516,11 @@ fun AccountScreen(
     val target = pendingDeleteApp!!
     AlertDialog(
       onDismissRequest = { pendingDeleteApp = null },
-      title = { Text("Xác nhận xóa ứng dụng") },
+      containerColor = palette.glassFillElevated,
+      title = {
+        ApplyLiquidDialogBlur()
+        Text("Xác nhận xóa ứng dụng", fontWeight = FontWeight.Bold)
+      },
       text = {
         Text(
           "Bạn có chắc muốn xóa \"${target.name}\" khỏi PriStore không? Hành động này không thể hoàn tác."
@@ -499,15 +534,26 @@ fun AccountScreen(
           },
           colors = ButtonDefaults.buttonColors(containerColor = UpdateBadgeRed),
           shape = CircleShape,
+          modifier = Modifier.heightIn(min = 48.dp),
         ) {
           Text("Xóa")
         }
       },
       dismissButton = {
-        TextButton(onClick = { pendingDeleteApp = null }) {
+        TextButton(
+          onClick = { pendingDeleteApp = null },
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) {
           Text("Hủy")
         }
       },
+    )
+  }
+
+  if (showUpdateGuide) {
+    UpdateGuideDialog(
+      onDismiss = { showUpdateGuide = false },
+      focusPublisherSection = true,
     )
   }
 }
@@ -566,6 +612,11 @@ private fun AccountProfileCard(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           } else {
+            val emailPrefixName =
+              currentUser.email
+                ?.substringBefore("@")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -574,7 +625,8 @@ private fun AccountProfileCard(
                 text =
                   developerProfile?.name?.ifBlank { null }
                     ?: currentUser.displayName?.ifBlank { null }
-                    ?: "Thành viên PriStore",
+                    ?: emailPrefixName
+                    ?: "Người dùng",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -592,7 +644,7 @@ private fun AccountProfileCard(
                     text = if (userRole == UserRole.ADMIN) "Admin" else "Developer",
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.accentBlue,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                   )
                 }
               }
@@ -726,45 +778,51 @@ private fun AccountProfileCard(
           }
         }
       } else {
-        Row(
-          modifier =
-            Modifier.fillMaxWidth()
-              .clip(RoundedCornerShape(14.dp))
-              .background(palette.pillTrack)
-              .padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "UID: ${currentUser.uid}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-          )
-          IconButton(
-            onClick = { onCopyUid(currentUser.uid) },
-            modifier = Modifier.testTag("copy_uid_button"),
+        val isAdminUser =
+          userRole == UserRole.ADMIN || AdminConfig.isAdmin(currentUser.uid)
+        val showDebugUid = BuildConfig.DEBUG || isAdminUser
+
+        if (showDebugUid) {
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.pillTrack)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(
-              imageVector = Icons.Rounded.ContentCopy,
-              contentDescription = "Sao chép UID",
-              modifier = Modifier.size(18.dp),
+            Text(
+              text = "UID: ${currentUser.uid}",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            IconButton(
+              onClick = { onCopyUid(currentUser.uid) },
+              modifier = Modifier.testTag("copy_uid_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.ContentCopy,
+                contentDescription = "Sao chép UID",
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+
+          if (BuildConfig.DEBUG && userRole == UserRole.USER && !AdminConfig.isConfigured()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+              text =
+                "Chưa kích hoạt ADMIN_UID: nếu đây là tài khoản quản trị, hãy sao chép UID ở trên để cập nhật AdminConfig.kt & firestore.rules nhằm mở quyền Đăng app.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
             )
           }
-        }
 
-        if (userRole == UserRole.USER && !AdminConfig.isConfigured()) {
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text =
-              "Chưa kích hoạt ADMIN_UID: nếu đây là tài khoản quản trị, hãy sao chép UID ở trên để cập nhật AdminConfig.kt & firestore.rules nhằm mở quyền Đăng app.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-          )
+          Spacer(Modifier.height(12.dp))
         }
-
-        Spacer(Modifier.height(12.dp))
 
         OutlinedButton(
           onClick = onSignOut,

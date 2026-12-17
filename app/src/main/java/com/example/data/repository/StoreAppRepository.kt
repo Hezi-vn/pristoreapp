@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.config.AdminConfig
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
+import com.example.data.model.AppCategories
 import com.example.data.model.AppStatusValues
 import com.example.data.model.DevRequest
 import com.example.data.model.DeveloperProfile
@@ -349,7 +350,9 @@ class StoreAppRepository(
     require(app.versionCode >= 1L) { "Version Code phải là số nguyên lớn hơn 0." }
     require(app.versionName.trim().length in 1..40) { "Version Name không được để trống." }
     require(app.size.trim().length in 1..40) { "Dung lượng không được để trống." }
-    require(app.category.trim().length in 1..60) { "Danh mục không được để trống." }
+    require(app.category.trim() in AppCategories.NAMES) {
+      "Vui lòng chọn danh mục hợp lệ trong danh sách."
+    }
     require(apkUrl.trim().startsWith("http://") || apkUrl.trim().startsWith("https://")) {
       "Link tải APK phải bắt đầu bằng http:// hoặc https://."
     }
@@ -425,7 +428,7 @@ class StoreAppRepository(
         versionCode = versionCode,
         versionName = doc.safeString("versionName").ifBlank { "1.0.0" },
         size = doc.safeString("size", "dungLuong"),
-        category = doc.safeString("category", "danhMuc").ifBlank { "Tiện ích" },
+        category = AppCategories.normalizeOrDefault(doc.safeString("category", "danhMuc")),
         ownerUid = doc.safeString("ownerUid"),
         ownerName = doc.safeString("ownerName", "nhaPhatTrien"),
         status = doc.safeString("status").ifBlank { AppStatusValues.PENDING },

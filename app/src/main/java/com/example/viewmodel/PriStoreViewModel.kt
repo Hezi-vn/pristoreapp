@@ -59,8 +59,8 @@ class PriStoreViewModel(
   private val _searchQuery = MutableStateFlow("")
   val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-  private val _selectedCategory = MutableStateFlow("Tất cả")
-  val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+  private val _selectedCategory = MutableStateFlow<String?>(null)
+  val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -206,8 +206,30 @@ class PriStoreViewModel(
         initialValue = emptyList(),
       )
 
+  private var lastFailedMessages: Map<String, String> = emptyMap()
+
   init {
     refreshInstalledApps()
+    viewModelScope.launch {
+      downloadManager.downloadStates.collect { states ->
+        val currentFailed =
+          states.mapNotNull { (id, state) ->
+            (state as? DownloadState.Failed)?.let { id to it.message }
+          }.toMap()
+        currentFailed.forEach { (id, msg) ->
+          if (lastFailedMessages[id] != msg) {
+            _snackbarMessage.value = msg
+          }
+        }
+        lastFailedMessages = currentFailed
+      }
+    }
+    viewModelScope.launch {
+      downloadManager.installSuccessEvents.collect {
+        refreshInstalledApps()
+        _snackbarMessage.value = "Cài đặt ứng dụng thành công."
+      }
+    }
   }
 
   fun refreshInstalledApps() {
@@ -229,13 +251,8 @@ class PriStoreViewModel(
         } else {
           val result = repository.refreshApprovedAppsFromServer()
           result.onFailure { err ->
-            val fsErr = err as? FirebaseFirestoreException
             _snackbarMessage.value =
-              if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                "Chưa có quyền đọc collection \"apps\" trong Firestore Rules."
-              } else {
-                err.localizedMessage ?: "Không thể làm mới từ máy chủ."
-              }
+              mapFriendlyError(err, "Không thể làm mới từ máy chủ.")
           }
         }
       } finally {
@@ -248,7 +265,7 @@ class PriStoreViewModel(
     _searchQuery.value = query
   }
 
-  fun onCategorySelected(category: String) {
+  fun onCategorySelected(category: String?) {
     _selectedCategory.value = category
   }
 
@@ -277,6 +294,13 @@ class PriStoreViewModel(
       is AppInstallStatus.UpdateAvailable -> {
         requestDownloadOrPermission(item.app)
       }
+    }
+  }
+
+  fun onUninstallClick(app: StoreApp) {
+    val launched = installedChecker.uninstallApp(app.packageName)
+    if (!launched) {
+      _snackbarMessage.value = "Không thể mở trình gỡ cài đặt cho ${app.name}."
     }
   }
 
@@ -316,7 +340,7 @@ class PriStoreViewModel(
           downloadManager.startDownload(app, url)
         }
         .onFailure { err ->
-          val msg = err.localizedMessage ?: "Không thể lấy liên kết tải APK."
+          val msg = mapFriendlyError(err, "Không thể lấy liên kết tải APK.")
           downloadManager.setFailed(app.id, msg)
           _snackbarMessage.value = msg
         }
@@ -382,7 +406,7 @@ class PriStoreViewModel(
           onDone(true, null)
         }
         .onFailure { err ->
-          onDone(false, err.localizedMessage ?: "Không thể gửi yêu cầu.")
+          onDone(false, mapFriendlyError(err, "Không thể gửi yêu cầu."))
         }
     }
   }
@@ -419,11 +443,11 @@ class PriStoreViewModel(
                 onDone(true, null)
               }
               .onFailure { err ->
-                onDone(false, err.localizedMessage ?: "Lỗi lưu hồ sơ nhà phát triển.")
+                onDone(false, mapFriendlyError(err, "Lỗi lưu hồ sơ nhà phát triển."))
               }
           }
           .onFailure { err ->
-            onDone(false, err.localizedMessage ?: "Không thể tạo tài khoản Auth.")
+            onDone(false, mapFriendlyError(err, "Không thể tạo tài khoản Auth."))
           }
       } finally {
         _adminSaving.value = false
@@ -465,7 +489,7 @@ class PriStoreViewModel(
             onSuccess()
           }
           .onFailure { err ->
-            _snackbarMessage.value = err.localizedMessage ?: "Không thể lưu ứng dụng."
+            _snackbarMessage.value = mapFriendlyError(err, "Không thể lưu ứng dụng.")
           }
       } finally {
         _adminSaving.value = false
@@ -479,7 +503,7 @@ class PriStoreViewModel(
         .approveApp(app.id)
         .onSuccess { _snackbarMessage.value = "Đã duyệt ${app.name}." }
         .onFailure { err ->
-          _snackbarMessage.value = err.localizedMessage ?: "Không thể duyệt ứng dụng."
+          _snackbarMessage.value = mapFriendlyError(err, "Không thể duyệt ứng dụng.")
         }
     }
   }
@@ -490,7 +514,7 @@ class PriStoreViewModel(
         .rejectApp(app.id, reason)
         .onSuccess { _snackbarMessage.value = "Đã từ chối ${app.name}." }
         .onFailure { err ->
-          _snackbarMessage.value = err.localizedMessage ?: "Không thể từ chối ứng dụng."
+          _snackbarMessage.value = mapFriendlyError(err, "Không thể từ chối ứng dụng.")
         }
     }
   }
@@ -501,7 +525,7 @@ class PriStoreViewModel(
         .deleteApp(app.id)
         .onSuccess { _snackbarMessage.value = "Đã xóa ${app.name}." }
         .onFailure { err ->
-          _snackbarMessage.value = err.localizedMessage ?: "Không thể xóa ứng dụng."
+          _snackbarMessage.value = mapFriendlyError(err, "Không thể xóa ứng dụng.")
         }
     }
   }
@@ -514,6 +538,22 @@ class PriStoreViewModel(
     _snackbarMessage.value = null
   }
 
+  private fun mapFriendlyError(error: Throwable?, fallback: String): String {
+    if (error == null) return fallback
+    val isPermissionDenied =
+      generateSequence(error) { it.cause }.any { cause ->
+        (cause is FirebaseFirestoreException &&
+          cause.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) ||
+          cause.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true ||
+          cause.message?.contains("Missing or insufficient permissions", ignoreCase = true) == true
+      }
+    return if (isPermissionDenied) {
+      "Bạn không có quyền thực hiện thao tác này."
+    } else {
+      error.localizedMessage ?: fallback
+    }
+  }
+
   private fun mapObserveError(error: Throwable): String {
     val firestoreError =
       generateSequence(error) { it.cause }
@@ -522,11 +562,7 @@ class PriStoreViewModel(
     if (firestoreError == null && error is CancellationException) throw error
     val rootError = firestoreError ?: error
     Log.w(TAG, "Lỗi khi tải danh sách ứng dụng", rootError)
-    return if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-      "Firestore từ chối quyền đọc collection \"apps\". Hãy cập nhật Rules trong Firebase Console từ file firestore.rules và nhấn Thử lại."
-    } else {
-      rootError.localizedMessage ?: "Không thể tải danh sách ứng dụng."
-    }
+    return mapFriendlyError(rootError, "Không thể tải danh sách ứng dụng.")
   }
 
   companion object {
