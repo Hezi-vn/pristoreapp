@@ -1,0 +1,6 @@
+{
+  "name": "PriStore",
+  "description": "Cửa hàng ứng dụng riêng phong cách Liquid Glass cho Android",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,437 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.example.data.model.AppInstallStatus
+import com.example.data.model.AppWithStatus
+import com.example.data.model.DownloadState
+import com.example.ui.components.AppIconImage
+import com.example.ui.components.InternalAppBadge
+import com.example.ui.components.LiquidGlassActionPill
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.formatTimestampVi
+import com.example.ui.theme.LocalLiquidGlassPalette
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun AppDetailScreen(
+  item: AppWithStatus,
+  isAdmin: Boolean,
+  onBack: () -> Unit,
+  onActionClick: () -> Unit,
+  sharedTransitionScope: SharedTransitionScope,
+  animatedVisibilityScope: AnimatedVisibilityScope,
+  modifier: Modifier = Modifier,
+) {
+  BackHandler(onBack = onBack)
+
+  val app = item.app
+  val isInternalBlocked = app.internal && !isAdmin
+  val palette = LocalLiquidGlassPalette.current
+  var previewImageUrl by remember { mutableStateOf<String?>(null) }
+
+  with(sharedTransitionScope) {
+    Box(
+      modifier =
+        modifier
+          .fillMaxSize()
+          .sharedBounds(
+            sharedContentState = rememberSharedContentState(key = "card_${app.id}"),
+            animatedVisibilityScope = animatedVisibilityScope,
+          )
+    ) {
+      LazyColumn(
+        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        // Top navigation bar
+        item {
+          Row(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp).statusBarsPadding(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = palette.glassFillElevated,
+              border = androidx.compose.foundation.BorderStroke(1.dp, palette.glassBorderTop),
+              shadowElevation = 8.dp,
+            ) {
+              IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("detail_back_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                  contentDescription = "Quay lại",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+              text = app.category,
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.weight(1f),
+            )
+            if (app.internal) {
+              InternalAppBadge()
+            }
+          }
+        }
+
+        // Hero Header Card
+        item {
+          LiquidGlassCard(
+            shape = RoundedCornerShape(28.dp),
+            elevated = true,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+          ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                AppIconImage(
+                  iconUrl = app.icon,
+                  contentDescription = app.name,
+                  size = 92.dp,
+                  cornerRadius = 22.dp,
+                  modifier =
+                    Modifier.sharedElement(
+                      state = rememberSharedContentState(key = "icon_${app.id}"),
+                      animatedVisibilityScope = animatedVisibilityScope,
+                    ),
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = app.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier =
+                      Modifier.sharedElement(
+                        state = rememberSharedContentState(key = "title_${app.id}"),
+                        animatedVisibilityScope = animatedVisibilityScope,
+                      ),
+                  )
+                  Spacer(Modifier.height(4.dp))
+                  Text(
+                    text = app.ownerName.ifBlank { "PriStore" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                  )
+                  Spacer(Modifier.height(10.dp))
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    LiquidGlassActionPill(
+                      installStatus = item.installStatus,
+                      downloadState = item.downloadState,
+                      onClick = onActionClick,
+                      emphasized = true,
+                      isInternalBlocked = isInternalBlocked,
+                      testTag = "detail_action_button",
+                    )
+                    if (!isInternalBlocked && item.installStatus is AppInstallStatus.UpdateAvailable) {
+                      Spacer(Modifier.width(10.dp))
+                      Text(
+                        text =
+                          "Đang cài v${item.installStatus.installedVersionName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                  }
+                }
+              }
+
+              if (item.downloadState is DownloadState.Downloading) {
+                Spacer(Modifier.height(14.dp))
+                if (item.downloadState.totalBytes > 0L) {
+                  LinearProgressIndicator(
+                    progress = { item.downloadState.progress },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                  )
+                } else {
+                  LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                  )
+                }
+              } else if (item.downloadState is DownloadState.Failed) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                  text = item.downloadState.message,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
+
+              Spacer(Modifier.height(16.dp))
+              HorizontalDivider(color = palette.glassBorderBottom)
+              Spacer(Modifier.height(14.dp))
+
+              // Key metadata row
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+              ) {
+                MetaMetricItem(
+                  label = "PHIÊN BẢN",
+                  value = "v${app.versionName}",
+                  sub = "Mã ${app.versionCode}",
+                  modifier = Modifier.weight(1f),
+                )
+                MetaMetricItem(
+                  label = "DUNG LƯỢNG",
+                  value = app.size.ifBlank { "N/A" },
+                  sub = "Tệp APK",
+                  modifier = Modifier.weight(1f),
+                )
+                MetaMetricItem(
+                  label = "CẬP NHẬT",
+                  value = formatTimestampVi(app.ngayCapNhat),
+                  sub = app.category,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            }
+          }
+        }
+
+        // Screenshots Gallery
+        if (app.screenshots.isNotEmpty()) {
+          item {
+            Column(modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp)) {
+              Text(
+                text = "Ảnh chụp màn hình",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 10.dp),
+              )
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(app.screenshots, key = { index, url -> "${index}_$url" }) { _, url ->
+                  val shape = RoundedCornerShape(22.dp)
+                  Box(
+                    modifier =
+                      Modifier.width(210.dp)
+                        .height(360.dp)
+                        .clip(shape)
+                        .background(palette.glassFill)
+                        .border(1.dp, palette.glassBorderTop, shape)
+                        .clickable { previewImageUrl = url }
+                  ) {
+                    AsyncImage(
+                      model = url,
+                      contentDescription = "Ảnh màn hình ${app.name}",
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize(),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // What's New
+        if (app.ghiChuCapNhat.isNotBlank()) {
+          item {
+            LiquidGlassCard(
+              shape = RoundedCornerShape(24.dp),
+              modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+            ) {
+              Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = "Có gì mới",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  Text(
+                    text = "Phiên bản ${app.versionName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                  text = app.ghiChuCapNhat,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+
+        // Description & Package Info
+        item {
+          LiquidGlassCard(
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+          ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              Text(
+                text = "Mô tả",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+              )
+              Spacer(Modifier.height(8.dp))
+              Text(
+                text = app.description.ifBlank { "Chưa có mô tả chi tiết cho ứng dụng này." },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(Modifier.height(14.dp))
+              HorizontalDivider(color = palette.glassBorderBottom)
+              Spacer(Modifier.height(12.dp))
+              Text(
+                text = "Thông tin kỹ thuật",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text = "Package: ${app.packageName}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+
+      if (previewImageUrl != null) {
+        Dialog(
+          onDismissRequest = { previewImageUrl = null },
+          properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+          Box(
+            modifier =
+              Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.92f))
+                .clickable { previewImageUrl = null },
+            contentAlignment = Alignment.Center,
+          ) {
+            AsyncImage(
+              model = previewImageUrl,
+              contentDescription = "Xem ảnh màn hình",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.fillMaxSize().padding(20.dp),
+            )
+            IconButton(
+              onClick = { previewImageUrl = null },
+              modifier =
+                Modifier.align(Alignment.TopEnd)
+                  .statusBarsPadding()
+                  .padding(16.dp)
+                  .clip(CircleShape)
+                  .background(Color.White.copy(alpha = 0.2f)),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Đóng ảnh",
+                tint = Color.White,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MetaMetricItem(
+  label: String,
+  value: String,
+  sub: String,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier.padding(horizontal = 4.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+      text = value,
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onSurface,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(2.dp))
+    Text(
+      text = sub,
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+    )
+  }
+}

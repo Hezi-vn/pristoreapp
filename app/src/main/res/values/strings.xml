@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">PriStore</string>
+    <string name="tab_today">Hôm nay</string>
+    <string name="tab_apps">Ứng dụng</string>
+    <string name="tab_updates">Cập nhật</string>
+    <string name="tab_search">Tìm kiếm</string>
+    <string name="tab_account">Tài khoản</string>
+    <string name="action_download">Tải về</string>
+    <string name="action_open">Mở</string>
+    <string name="action_update">Cập nhật</string>
+    <string name="action_update_all">Cập nhật tất cả</string>
+    <string name="action_installing">Đang cài đặt…</string>
+    <string name="action_downloading">Đang tải…</string>
+    <string name="label_whats_new">Có gì mới</string>
+    <string name="label_description">Mô tả</string>
+    <string name="label_version">Phiên bản</string>
+    <string name="label_size">Dung lượng</string>
+    <string name="label_updated_date">Ngày cập nhật</string>
+    <string name="label_screenshots">Ảnh chụp màn hình</string>
+    <string name="label_developer">Nhà phát triển</string>
+    <string name="label_category">Danh mục</string>
+    <string name="label_package_name">Mã gói (Package)</string>
+</resources>

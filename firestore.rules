@@ -1,0 +1,195 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Mặc định chặn mọi truy cập ngoài các collection được khai báo
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    // Thay thế chuỗi bên dưới bằng UID thực tế của tài khoản Admin (khớp với AdminConfig.ADMIN_UID)
+    function isAdmin() {
+      return isSignedIn() && request.auth.uid == 'REPLACE_WITH_YOUR_ADMIN_UID';
+    }
+
+    function isDeveloper() {
+      return isSignedIn() && exists(/databases/$(database)/documents/developers/$(request.auth.uid));
+    }
+
+    function isValidAppItem(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.icon is string && data.icon.size() <= 1000 &&
+             data.screenshots is list && data.screenshots.size() <= 12 &&
+             (data.screenshots.size() == 0 || data.screenshots[0] is string) &&
+             data.description is string && data.description.size() <= 5000 &&
+             data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 200 &&
+             data.versionCode is int && data.versionCode >= 1 &&
+             data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40 &&
+             data.size is string && data.size.size() >= 1 && data.size.size() <= 40 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120 &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.rejectReason is string && data.rejectReason.size() <= 1000 &&
+             data.internal is bool &&
+             data.ngayCapNhat is timestamp && data.ngayCapNhat <= request.time &&
+             data.ghiChuCapNhat is string && data.ghiChuCapNhat.size() >= 1 && data.ghiChuCapNhat.size() <= 2000 &&
+             data.noiBat is bool;
+    }
+
+    match /apps/{appId} {
+      // Mọi người đọc app đã duyệt; developer đọc app của chính mình; admin đọc tất cả
+      allow list: if isAdmin() ||
+                     resource.data.status == 'approved' ||
+                     (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(appId) && (
+                    isAdmin() ||
+                    resource.data.status == 'approved' ||
+                    (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+                  );
+
+      // Admin tạo app duyệt ngay; Developer chỉ tạo app của chính mình ở trạng thái pending và internal = false
+      allow create: if isValidId(appId) &&
+                       incoming().keys().hasAll([
+                         'name', 'icon', 'screenshots', 'description', 'packageName',
+                         'versionCode', 'versionName', 'size', 'category', 'ownerUid',
+                         'ownerName', 'status', 'rejectReason', 'internal', 'ngayCapNhat',
+                         'ghiChuCapNhat', 'noiBat'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'icon', 'screenshots', 'description', 'packageName',
+                         'versionCode', 'versionName', 'size', 'category', 'ownerUid',
+                         'ownerName', 'status', 'rejectReason', 'internal', 'ngayCapNhat',
+                         'ghiChuCapNhat', 'noiBat'
+                       ]) &&
+                       isValidAppItem(incoming()) && (
+                         isAdmin() ||
+                         (
+                           isDeveloper() &&
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().status == 'pending' &&
+                           incoming().internal == false &&
+                           incoming().rejectReason == ''
+                         )
+                       );
+
+      // Admin cập nhật mọi app (duyệt/từ chối/chỉnh sửa); Developer chỉ sửa app của mình và phải về pending, internal = false
+      allow update: if isValidId(appId) &&
+                       isValidAppItem(incoming()) && (
+                         isAdmin() ||
+                         (
+                           isDeveloper() &&
+                           existing().ownerUid == request.auth.uid &&
+                           incoming().ownerUid == existing().ownerUid &&
+                           incoming().status == 'pending' &&
+                           incoming().internal == false &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'icon', 'screenshots', 'description', 'packageName',
+                             'versionCode', 'versionName', 'size', 'category', 'ownerName',
+                             'status', 'rejectReason', 'internal', 'ngayCapNhat',
+                             'ghiChuCapNhat', 'noiBat'
+                           ])
+                         )
+                       );
+
+      allow delete: if isValidId(appId) && (
+                      isAdmin() ||
+                      (isDeveloper() && existing().ownerUid == request.auth.uid)
+                    );
+
+      // Link tải APK tách riêng để bảo vệ app nội bộ
+      match /secure/download {
+        allow get: if isValidId(appId) && (
+          isAdmin() ||
+          (
+            isSignedIn() &&
+            get(/databases/$(database)/documents/apps/$(appId)).data.ownerUid == request.auth.uid
+          ) ||
+          (
+            get(/databases/$(database)/documents/apps/$(appId)).data.internal == false &&
+            get(/databases/$(database)/documents/apps/$(appId)).data.status == 'approved'
+          )
+        );
+
+        allow create, update: if isValidId(appId) &&
+                                 incoming().keys().hasAll(['url', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['url', 'updatedAt']) &&
+                                 incoming().url is string &&
+                                 incoming().url.size() >= 1 &&
+                                 incoming().url.size() <= 2000 &&
+                                 incoming().updatedAt is timestamp &&
+                                 incoming().updatedAt <= request.time && (
+                                   isAdmin() ||
+                                   (
+                                     isDeveloper() &&
+                                     get(/databases/$(database)/documents/apps/$(appId)).data.ownerUid == request.auth.uid
+                                   )
+                                 );
+
+        allow delete: if isValidId(appId) && (
+          isAdmin() ||
+          (
+            isDeveloper() &&
+            get(/databases/$(database)/documents/apps/$(appId)).data.ownerUid == request.auth.uid
+          )
+        );
+      }
+    }
+
+    // Hồ sơ nhà phát triển (tồn tại document = là developer)
+    match /developers/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+                               isValidId(uid) &&
+                               incoming().keys().hasAll(['name', 'email', 'createdAt']) &&
+                               incoming().keys().hasOnly(['name', 'email', 'createdAt']) &&
+                               incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 120 &&
+                               incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 180 &&
+                               incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow delete: if isAdmin();
+    }
+
+    // Yêu cầu trở thành nhà phát triển (ai cũng có thể gửi không cần đăng nhập)
+    match /devRequests/{requestId} {
+      allow list: if isAdmin();
+      allow get: if isValidId(requestId) && isAdmin();
+
+      allow create: if isValidId(requestId) &&
+                       incoming().keys().hasAll(['name', 'email', 'appDescription', 'contactLink', 'status', 'createdAt']) &&
+                       incoming().keys().hasOnly(['name', 'email', 'appDescription', 'contactLink', 'status', 'createdAt']) &&
+                       incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 120 &&
+                       incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 180 &&
+                       incoming().appDescription is string && incoming().appDescription.size() >= 1 && incoming().appDescription.size() <= 2000 &&
+                       incoming().contactLink is string && incoming().contactLink.size() >= 1 && incoming().contactLink.size() <= 500 &&
+                       incoming().status == 'pending' &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow update: if isAdmin() &&
+                       isValidId(requestId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().status in ['pending', 'processed'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'processedAt', 'developerUid']) &&
+                       (!('processedAt' in incoming()) || (incoming().processedAt is timestamp && incoming().processedAt <= request.time)) &&
+                       (!('developerUid' in incoming()) || (incoming().developerUid is string && incoming().developerUid.size() <= 128));
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+  }
+}

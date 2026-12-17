@@ -1,0 +1,84 @@
+{
+  "project_info": {
+    "project_number": "618958251792",
+    "project_id": "pristore",
+    "storage_bucket": "pristore.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:618958251792:android:5cf3c99336796abd5ca795",
+        "android_client_info": {
+          "package_name": "com.prizon.pristore"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "618958251792-gl0i91869aqi5on9ra2m6rhg0n67delg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.prizon.pristore",
+            "certificate_hash": "bc20fa5fe40cd97eec555ea7d7588c6d4c456c09"
+          }
+        },
+        {
+          "client_id": "618958251792-kdiqabpm7dtin9b905s7g7ajkud2du11.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_RTS3Cg5LFAvAoUHRLkxCFV_2mh8x6aI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "618958251792-kdiqabpm7dtin9b905s7g7ajkud2du11.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:618958251792:android:31bb412b461cf4e95ca795",
+        "android_client_info": {
+          "package_name": "com.prizon.saffer"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "618958251792-5q1prmmnkboflui65aev6ddqv1cjivfm.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.prizon.saffer",
+            "certificate_hash": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4"
+          }
+        },
+        {
+          "client_id": "618958251792-kdiqabpm7dtin9b905s7g7ajkud2du11.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_RTS3Cg5LFAvAoUHRLkxCFV_2mh8x6aI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "618958251792-kdiqabpm7dtin9b905s7g7ajkud2du11.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

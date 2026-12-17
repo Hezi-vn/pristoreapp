@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "AppItem": {
+      "title": "AppItem",
+      "description": "Ứng dụng trên PriStore (link tải APK lưu tách ở subcollection secure/download)",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Tên ứng dụng" },
+        "icon": { "type": "string", "description": "URL icon ứng dụng" },
+        "screenshots": { "type": "array", "description": "Danh sách URL ảnh màn hình" },
+        "description": { "type": "string", "description": "Mô tả chi tiết" },
+        "packageName": { "type": "string", "description": "Package name Android" },
+        "versionCode": { "type": "integer", "description": "Mã phiên bản số nguyên" },
+        "versionName": { "type": "string", "description": "Tên phiên bản hiển thị" },
+        "size": { "type": "string", "description": "Dung lượng APK" },
+        "category": { "type": "string", "description": "Danh mục ứng dụng" },
+        "ownerUid": { "type": "string", "description": "UID người đăng (admin hoặc developer)" },
+        "ownerName": { "type": "string", "description": "Tên nhà phát triển / chủ sở hữu" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Trạng thái duyệt"
+        },
+        "rejectReason": { "type": "string", "description": "Lý do từ chối nếu có" },
+        "internal": { "type": "boolean", "description": "Ứng dụng nội bộ chỉ admin được tải" },
+        "ngayCapNhat": { "type": "string", "format": "date-time", "description": "Ngày cập nhật (serverTimestamp)" },
+        "ghiChuCapNhat": { "type": "string", "description": "Ghi chú Có gì mới" },
+        "noiBat": { "type": "boolean", "description": "Hiển thị nổi bật trên tab Hôm nay" }
+      },
+      "required": [
+        "name", "icon", "screenshots", "description", "packageName",
+        "versionCode", "versionName", "size", "category", "ownerUid",
+        "ownerName", "status", "rejectReason", "internal", "ngayCapNhat",
+        "ghiChuCapNhat", "noiBat"
+      ]
+    },
+    "SecureDownload": {
+      "title": "SecureDownload",
+      "description": "Link tải APK bảo mật của ứng dụng",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "description": "Link tải APK trực tiếp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Thời gian cập nhật" }
+      },
+      "required": ["url", "updatedAt"]
+    },
+    "DeveloperProfile": {
+      "title": "DeveloperProfile",
+      "description": "Hồ sơ nhà phát triển được admin cấp quyền",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Tên hoặc nhóm phát triển" },
+        "email": { "type": "string", "description": "Email đăng nhập" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Ngày tạo tài khoản" }
+      },
+      "required": ["name", "email", "createdAt"]
+    },
+    "DevRequest": {
+      "title": "DevRequest",
+      "description": "Yêu cầu đăng ký làm nhà phát triển",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Tên hoặc nhóm" },
+        "email": { "type": "string", "description": "Email liên hệ" },
+        "appDescription": { "type": "string", "description": "Mô tả app dự định đăng" },
+        "contactLink": { "type": "string", "description": "Link Zalo hoặc Facebook" },
+        "status": { "type": "string", "enum": ["pending", "processed"], "description": "Trạng thái xử lý" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Ngày gửi" },
+        "processedAt": { "type": "string", "format": "date-time", "description": "Ngày xử lý" },
+        "developerUid": { "type": "string", "description": "UID nhà phát triển được tạo" }
+      },
+      "required": ["name", "email", "appDescription", "contactLink", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/apps/{appId}": {
+      "schema": { "$ref": "#/entities/AppItem" },
+      "description": "Danh sách ứng dụng trong PriStore"
+    },
+    "/apps/{appId}/secure/download": {
+      "schema": { "$ref": "#/entities/SecureDownload" },
+      "description": "Link tải APK được phân quyền theo trạng thái duyệt và cờ nội bộ"
+    },
+    "/developers/{uid}": {
+      "schema": { "$ref": "#/entities/DeveloperProfile" },
+      "description": "Tài liệu xác định tài khoản nhà phát triển"
+    },
+    "/devRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/DevRequest" },
+      "description": "Yêu cầu đăng ký làm nhà phát triển"
+    }
+  }
+}

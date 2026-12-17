@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "618958251792",
+    "project_id": "pristore",
+    "storage_bucket": "pristore.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:618958251792:android:5cf3c99336796abd5ca795",
+        "android_client_info": {
+          "package_name": "com.prizon.pristore"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_RTS3Cg5LFAvAoUHRLkxCFV_2mh8x6aI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
