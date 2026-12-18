@@ -48,7 +48,7 @@ object CloudinaryUploader {
       runCatching {
         val resolver = context.contentResolver
         var fileName = "image.png"
-        var sizeBytes = -1L
+        var reportedSizeBytes = -1L
 
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
           if (cursor.moveToFirst()) {
@@ -58,63 +58,89 @@ object CloudinaryUploader {
             }
             val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
             if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-              sizeBytes = cursor.getLong(sizeIdx)
+              reportedSizeBytes = cursor.getLong(sizeIdx)
             }
           }
         }
 
-        if (sizeBytes > CloudinaryConfig.MAX_IMAGE_BYTES) {
+        if (reportedSizeBytes > CloudinaryConfig.MAX_IMAGE_BYTES) {
           throw IllegalArgumentException("Dung lượng ảnh vượt quá 10 MB. Vui lòng chọn ảnh nhẹ hơn.")
         }
 
-        if (sizeBytes <= 0L) {
-          var counted = 0L
-          resolver.openInputStream(uri)?.use { input ->
-            val buf = ByteArray(16 * 1024)
-            while (true) {
-              val read = input.read(buf)
-              if (read == -1) break
-              counted += read
-              if (counted > CloudinaryConfig.MAX_IMAGE_BYTES) {
-                throw IllegalArgumentException("Dung lượng ảnh vượt quá 10 MB. Vui lòng chọn ảnh nhẹ hơn.")
+        val pendingDir = File(context.cacheDir, "cloudinary_pending").apply { mkdirs() }
+        // Clean stale cached picks older than 2 hours
+        val cutoffMs = System.currentTimeMillis() - 2 * 60 * 60 * 1000L
+        pendingDir.listFiles()?.forEach { old ->
+          if (old.lastModified() < cutoffMs) {
+            runCatching { old.delete() }
+          }
+        }
+
+        val safeExt = fileName.substringAfterLast('.', "").lowercase().takeIf { it in setOf("jpg", "jpeg", "png", "webp") } ?: "img"
+        val cachedFile = File.createTempFile("pick_", ".$safeExt", pendingDir)
+        var copiedBytes = 0L
+        try {
+          val inputStream =
+            resolver.openInputStream(uri)
+              ?: throw IllegalArgumentException("Không thể mở ảnh đã chọn.")
+          inputStream.use { input ->
+            FileOutputStream(cachedFile).use { out ->
+              val buf = ByteArray(32 * 1024)
+              while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                copiedBytes += read
+                if (copiedBytes > CloudinaryConfig.MAX_IMAGE_BYTES) {
+                  throw IllegalArgumentException("Dung lượng ảnh vượt quá 10 MB. Vui lòng chọn ảnh nhẹ hơn.")
+                }
+                out.write(buf, 0, read)
               }
+              out.flush()
             }
-          } ?: throw IllegalArgumentException("Không thể đọc tệp ảnh đã chọn.")
-          sizeBytes = counted
+          }
+
+          if (copiedBytes <= 0L) {
+            throw IllegalArgumentException("Không thể đọc tệp ảnh đã chọn.")
+          }
+
+          val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          // Note: BitmapFactory.decodeFile always returns null when inJustDecodeBounds = true.
+          BitmapFactory.decodeFile(cachedFile.absolutePath, options)
+
+          val detectedMime = (options.outMimeType ?: resolver.getType(uri) ?: "").lowercase()
+          val extLower = fileName.substringAfterLast('.', "").lowercase()
+          val isAllowedFormat =
+            detectedMime in ALLOWED_MIMES ||
+              (detectedMime.isEmpty() && extLower in setOf("jpg", "jpeg", "png", "webp"))
+
+          if (options.outWidth <= 0 || options.outHeight <= 0) {
+            throw IllegalArgumentException("Không thể giải mã tệp ảnh đã chọn.")
+          }
+          if (!isAllowedFormat) {
+            throw IllegalArgumentException("Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP.")
+          }
+
+          val smallWarning =
+            if (
+              options.outWidth < CloudinaryConfig.MIN_RECOMMENDED_PX ||
+                options.outHeight < CloudinaryConfig.MIN_RECOMMENDED_PX
+            ) {
+              "Ảnh hơi nhỏ, có thể bị mờ"
+            } else null
+
+          ValidatedImageInfo(
+            uri = Uri.fromFile(cachedFile),
+            width = options.outWidth,
+            height = options.outHeight,
+            sizeBytes = copiedBytes,
+            mimeType = if (detectedMime in ALLOWED_MIMES) detectedMime else "image/png",
+            fileName = fileName,
+            smallWarning = smallWarning,
+          )
+        } catch (t: Throwable) {
+          runCatching { cachedFile.delete() }
+          throw t
         }
-
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { input ->
-          BitmapFactory.decodeStream(input, null, options)
-        } ?: throw IllegalArgumentException("Không thể mở ảnh đã chọn.")
-
-        val detectedMime = (options.outMimeType ?: resolver.getType(uri) ?: "").lowercase()
-        val extLower = fileName.substringAfterLast('.', "").lowercase()
-        val isAllowedFormat =
-          detectedMime in ALLOWED_MIMES ||
-            (detectedMime.isEmpty() && extLower in setOf("jpg", "jpeg", "png", "webp"))
-
-        if (!isAllowedFormat || options.outWidth <= 0 || options.outHeight <= 0) {
-          throw IllegalArgumentException("Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP.")
-        }
-
-        val smallWarning =
-          if (
-            options.outWidth < CloudinaryConfig.MIN_RECOMMENDED_PX ||
-              options.outHeight < CloudinaryConfig.MIN_RECOMMENDED_PX
-          ) {
-            "Ảnh hơi nhỏ, có thể bị mờ"
-          } else null
-
-        ValidatedImageInfo(
-          uri = uri,
-          width = options.outWidth,
-          height = options.outHeight,
-          sizeBytes = sizeBytes,
-          mimeType = if (detectedMime in ALLOWED_MIMES) detectedMime else "image/png",
-          fileName = fileName,
-          smallWarning = smallWarning,
-        )
       }
     }
 
@@ -131,6 +157,17 @@ object CloudinaryUploader {
           "image/webp" -> "webp"
           else -> "png"
         }
+      val directLocalFile =
+        if (info.uri.scheme == "file") info.uri.path?.let { File(it) }?.takeIf { it.exists() } else null
+      if (directLocalFile != null) {
+        return@withContext uploadFileToCloudinary(
+          file = directLocalFile,
+          fileName = info.fileName.ifBlank { "upload.$ext" },
+          mimeType = info.mimeType,
+          onProgress = onProgress,
+          onCallCreated = onCallCreated,
+        )
+      }
       val tempFile = File.createTempFile("cld_upload_", ".$ext", context.cacheDir)
       try {
         context.contentResolver.openInputStream(info.uri)?.use { input ->

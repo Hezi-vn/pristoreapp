@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.config.AdminConfig
+import com.example.config.SelfUpdateConfig
 import com.example.data.auth.AuthManager
 import com.example.data.auth.authStateFlow
 import com.example.data.model.AppInstallStatus
@@ -17,6 +19,9 @@ import com.example.data.model.DownloadState
 import com.example.data.model.StoreApp
 import com.example.data.model.UiState
 import com.example.data.model.UserRole
+import com.example.data.remote.GitHubSelfUpdateChecker
+import com.example.data.remote.SelfUpdateCheckState
+import com.example.data.remote.SelfUpdateRelease
 import com.example.data.repository.StoreAppRepository
 import com.example.data.system.ApkDownloadManager
 import com.example.data.system.InstalledAppChecker
@@ -75,6 +80,31 @@ class PriStoreViewModel(
   private val _createdDevCredentials = MutableStateFlow<CreatedDeveloperCredentials?>(null)
   val createdDevCredentials: StateFlow<CreatedDeveloperCredentials?> =
     _createdDevCredentials.asStateFlow()
+
+  private val _selfUpdateState = MutableStateFlow<SelfUpdateCheckState>(SelfUpdateCheckState.Idle)
+  val selfUpdateState: StateFlow<SelfUpdateCheckState> = _selfUpdateState.asStateFlow()
+
+  private val _dismissedSelfUpdateTag = MutableStateFlow<String?>(null)
+  private var pendingSelfUpdateRelease: SelfUpdateRelease? = null
+
+  val selfUpdateDownloadState: StateFlow<DownloadState> =
+    downloadManager.downloadStates
+      .map { it[SelfUpdateConfig.SELF_UPDATE_APP_ID] ?: DownloadState.Idle }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = DownloadState.Idle,
+      )
+
+  val showSelfUpdatePrompt: StateFlow<SelfUpdateRelease?> =
+    combine(_selfUpdateState, _dismissedSelfUpdateTag) { checkState, dismissedTag ->
+      val release = (checkState as? SelfUpdateCheckState.UpdateAvailable)?.release
+      if (release != null && release.tagName != dismissedTag) release else null
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000L),
+      initialValue = null,
+    )
 
   val currentUser: StateFlow<FirebaseUser?> =
     auth.authStateFlow()
@@ -210,6 +240,7 @@ class PriStoreViewModel(
 
   init {
     refreshInstalledApps()
+    checkForSelfUpdate(userInitiated = false)
     viewModelScope.launch {
       downloadManager.downloadStates.collect { states ->
         val currentFailed =
@@ -232,6 +263,75 @@ class PriStoreViewModel(
     }
   }
 
+  fun checkForSelfUpdate(userInitiated: Boolean = true) {
+    if (_selfUpdateState.value is SelfUpdateCheckState.Checking) return
+    viewModelScope.launch {
+      val previous = _selfUpdateState.value
+      _selfUpdateState.value = SelfUpdateCheckState.Checking
+      GitHubSelfUpdateChecker.checkForUpdate()
+        .onSuccess { release ->
+          if (release != null) {
+            _selfUpdateState.value = SelfUpdateCheckState.UpdateAvailable(release)
+            if (userInitiated) {
+              _dismissedSelfUpdateTag.value = null
+            }
+          } else {
+            _selfUpdateState.value = SelfUpdateCheckState.UpToDate(System.currentTimeMillis())
+            if (userInitiated) {
+              _snackbarMessage.value =
+                "PriStore đang ở phiên bản mới nhất (v${BuildConfig.VERSION_NAME})."
+            }
+          }
+        }
+        .onFailure { err ->
+          if (userInitiated) {
+            val msg = err.localizedMessage ?: "Không thể kiểm tra cập nhật từ GitHub."
+            _selfUpdateState.value = SelfUpdateCheckState.Error(msg)
+            _snackbarMessage.value = msg
+          } else {
+            _selfUpdateState.value =
+              if (previous is SelfUpdateCheckState.UpdateAvailable) previous
+              else SelfUpdateCheckState.Idle
+          }
+        }
+    }
+  }
+
+  fun dismissSelfUpdatePrompt(tagName: String) {
+    _dismissedSelfUpdateTag.value = tagName
+  }
+
+  fun startSelfUpdate(release: SelfUpdateRelease) {
+    _dismissedSelfUpdateTag.value = release.tagName
+    val currentDl = selfUpdateDownloadState.value
+    if (currentDl is DownloadState.Downloading || currentDl is DownloadState.Installing) return
+    if (currentDl is DownloadState.Failed) {
+      downloadManager.clearErrorOrReset(SelfUpdateConfig.SELF_UPDATE_APP_ID)
+    }
+
+    if (!downloadManager.canRequestPackageInstalls()) {
+      pendingSelfUpdateRelease = release
+      _pendingInstallPermissionApp.value =
+        StoreApp(
+          id = SelfUpdateConfig.SELF_UPDATE_APP_ID,
+          name = "PriStore",
+          packageName = BuildConfig.APPLICATION_ID,
+          versionName = release.versionName,
+          versionCode = release.versionCode ?: (BuildConfig.VERSION_CODE + 1L),
+        )
+      return
+    }
+
+    _snackbarMessage.value = "Đang tải bản cập nhật PriStore v${release.versionName}…"
+    downloadManager.startDirectApkDownload(
+      appId = SelfUpdateConfig.SELF_UPDATE_APP_ID,
+      expectedPackageName = BuildConfig.APPLICATION_ID,
+      minVersionCode = BuildConfig.VERSION_CODE.toLong(),
+      fileName = release.apkFileName.ifBlank { "PriStore-${release.versionName}.apk" },
+      apkUrl = release.apkDownloadUrl,
+    )
+  }
+
   fun refreshInstalledApps() {
     viewModelScope.launch {
       val scanned = withContext(Dispatchers.IO) { installedChecker.scanInstalledPackages() }
@@ -244,6 +344,7 @@ class PriStoreViewModel(
     viewModelScope.launch {
       _isRefreshing.value = true
       try {
+        checkForSelfUpdate(userInitiated = false)
         val scanned = withContext(Dispatchers.IO) { installedChecker.scanInstalledPackages() }
         _installedPackages.value = scanned
         if (appsState.value is UiState.Error) {
@@ -349,6 +450,7 @@ class PriStoreViewModel(
 
   fun dismissInstallPermissionDialog() {
     _pendingInstallPermissionApp.value = null
+    pendingSelfUpdateRelease = null
   }
 
   fun openUnknownSourcesSettings() = downloadManager.buildUnknownSourcesSettingsIntent()
@@ -357,7 +459,15 @@ class PriStoreViewModel(
     val pending = _pendingInstallPermissionApp.value ?: return
     if (downloadManager.canRequestPackageInstalls()) {
       _pendingInstallPermissionApp.value = null
-      resolveUrlAndDownload(pending)
+      if (pending.id == SelfUpdateConfig.SELF_UPDATE_APP_ID) {
+        val release = pendingSelfUpdateRelease
+        pendingSelfUpdateRelease = null
+        if (release != null) {
+          startSelfUpdate(release)
+        }
+      } else {
+        resolveUrlAndDownload(pending)
+      }
     }
   }
 

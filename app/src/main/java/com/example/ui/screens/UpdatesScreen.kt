@@ -52,12 +52,15 @@ import com.example.data.model.AppInstallStatus
 import com.example.data.model.AppWithStatus
 import com.example.data.model.DownloadState
 import com.example.data.model.UiState
+import com.example.data.remote.SelfUpdateCheckState
+import com.example.data.remote.SelfUpdateRelease
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.EmptyGlassState
 import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.InternalAppBadge
 import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.PriStoreSelfUpdateCard
 import com.example.ui.components.StoreScreenHeader
 import com.example.ui.components.UpdateGuideDialog
 import com.example.ui.components.formatTimestampVi
@@ -72,6 +75,10 @@ fun UpdatesScreen(
   appsState: UiState<List<AppWithStatus>>,
   isAdmin: Boolean,
   isRefreshing: Boolean,
+  selfUpdateState: SelfUpdateCheckState,
+  selfUpdateDownloadState: DownloadState,
+  onCheckSelfUpdate: () -> Unit,
+  onStartSelfUpdate: (SelfUpdateRelease) -> Unit,
   onRefresh: () -> Unit,
   onUpdateAll: (List<AppWithStatus>) -> Unit,
   onAppClick: (AppWithStatus, String) -> Unit,
@@ -131,6 +138,8 @@ fun UpdatesScreen(
         is UiState.Success -> {
           val updates =
             appsState.data.filter { it.installStatus is AppInstallStatus.UpdateAvailable }
+          val hasSelfUpdate = selfUpdateState is SelfUpdateCheckState.UpdateAvailable
+          val totalUpdateCount = updates.size + if (hasSelfUpdate) 1 else 0
 
           LazyColumn(
             state = listState,
@@ -143,8 +152,8 @@ fun UpdatesScreen(
               StoreScreenHeader(
                 title = "Cập nhật",
                 subtitle =
-                  if (updates.isEmpty()) "Đã kiểm tra thiết bị"
-                  else "${updates.size} bản cập nhật khả dụng",
+                  if (totalUpdateCount == 0) "Đã kiểm tra thiết bị"
+                  else "$totalUpdateCount bản cập nhật khả dụng",
                 trailingContent = {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -179,6 +188,16 @@ fun UpdatesScreen(
                     }
                   }
                 },
+                modifier = Modifier.widthIn(max = maxContentWidth),
+              )
+            }
+
+            item {
+              PriStoreSelfUpdateCard(
+                checkState = selfUpdateState,
+                downloadState = selfUpdateDownloadState,
+                onCheckClick = onCheckSelfUpdate,
+                onUpdateClick = onStartSelfUpdate,
                 modifier = Modifier.widthIn(max = maxContentWidth),
               )
             }

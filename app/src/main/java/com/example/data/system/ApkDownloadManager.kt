@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.example.data.model.DownloadState
 import com.example.data.model.StoreApp
 import java.io.BufferedInputStream
@@ -21,7 +22,10 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +56,14 @@ class ApkDownloadManager(context: Context) {
 
   private val activeJobs = mutableMapOf<String, Job>()
   private val pendingInstallFiles = mutableMapOf<String, File>()
+  private val directClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(90, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .followSslRedirects(true)
+      .build()
+  }
 
   init {
     scope.launch {
@@ -206,6 +218,130 @@ class ApkDownloadManager(context: Context) {
 
   fun clearErrorOrReset(appId: String) {
     updateState(appId, DownloadState.Idle)
+  }
+
+  fun startDirectApkDownload(
+    appId: String,
+    expectedPackageName: String,
+    minVersionCode: Long,
+    fileName: String,
+    apkUrl: String,
+  ) {
+    val cleanUrl = normalizeDirectUrl(apkUrl.trim())
+    if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+      updateState(appId, DownloadState.Failed("Liên kết tải bản cập nhật không hợp lệ."))
+      return
+    }
+    if (activeJobs[appId]?.isActive == true) return
+
+    val internalApkDir = File(appContext.cacheDir, "apks").apply { mkdirs() }
+    val targetFile = File(internalApkDir, sanitizeFileName(fileName))
+    if (targetFile.exists()) targetFile.delete()
+
+    updateState(appId, DownloadState.Downloading(0f, 0L, 0L))
+    val job =
+      scope.launch {
+        try {
+          downloadDirectOkHttpApk(
+            appId = appId,
+            apkUrl = cleanUrl,
+            targetFile = targetFile,
+            expectedPackageName = expectedPackageName,
+            minVersionCode = minVersionCode,
+          )
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          if (targetFile.exists()) targetFile.delete()
+          updateState(
+            appId,
+            DownloadState.Failed(e.localizedMessage ?: "Không thể tải bản cập nhật từ GitHub."),
+          )
+        }
+      }
+    activeJobs[appId] = job
+  }
+
+  private suspend fun downloadDirectOkHttpApk(
+    appId: String,
+    apkUrl: String,
+    targetFile: File,
+    expectedPackageName: String,
+    minVersionCode: Long,
+  ) {
+    val req =
+      Request.Builder()
+        .url(apkUrl)
+        .header("User-Agent", "PriStore-Android")
+        .build()
+    val call = directClient.newCall(req)
+    val response = call.execute()
+    response.use { res ->
+      if (!res.isSuccessful) {
+        throw IllegalStateException("Không tải được tệp APK (HTTP ${res.code}).")
+      }
+      val body = res.body ?: throw IllegalStateException("Phản hồi tải APK bị rỗng.")
+      val totalBytes = body.contentLength().coerceAtLeast(0L)
+      targetFile.parentFile?.mkdirs()
+
+      var downloaded = 0L
+      BufferedInputStream(body.byteStream(), 16 * 1024).use { input ->
+        val buffer = ByteArray(16 * 1024)
+        val firstRead = input.read(buffer)
+        if (firstRead < 2 || buffer[0] != 0x50.toByte() || buffer[1] != 0x4B.toByte()) {
+          throw IllegalStateException("Tệp tải từ GitHub không phải định dạng .apk hợp lệ.")
+        }
+
+        var lastEmitMs = 0L
+        FileOutputStream(targetFile).use { out ->
+          out.write(buffer, 0, firstRead)
+          downloaded += firstRead
+          emitProgress(appId, downloaded, totalBytes)
+
+          while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            out.write(buffer, 0, read)
+            downloaded += read
+            val now = System.currentTimeMillis()
+            if (now - lastEmitMs >= 120L) {
+              lastEmitMs = now
+              emitProgress(appId, downloaded, totalBytes)
+            }
+          }
+          out.flush()
+        }
+      }
+
+      if (totalBytes > 0L && downloaded < totalBytes) {
+        throw IllegalStateException("Tải bản cập nhật bị gián đoạn. Vui lòng thử lại.")
+      }
+    }
+
+    val validation = validateDownloadedApk(targetFile)
+    if (validation.error != null) {
+      if (targetFile.exists()) targetFile.delete()
+      throw IllegalStateException(validation.error)
+    }
+    if (!validation.packageName.isNullOrBlank() && validation.packageName != expectedPackageName) {
+      if (targetFile.exists()) targetFile.delete()
+      throw IllegalStateException(
+        "APK trên GitHub có package (${validation.packageName}) không khớp với PriStore ($expectedPackageName)."
+      )
+    }
+    if (validation.versionCode in 1 until minVersionCode) {
+      if (targetFile.exists()) targetFile.delete()
+      throw IllegalStateException(
+        "APK trên GitHub có versionCode (${validation.versionCode}) thấp hơn bản hiện tại ($minVersionCode)."
+      )
+    }
+
+    updateState(appId, DownloadState.Installing)
+    installApkViaSessionOrFallback(
+      apkFile = targetFile,
+      parsedPackageName = validation.packageName,
+      appId = appId,
+    )
   }
 
   private suspend fun downloadGoogleDriveApk(
@@ -518,6 +654,7 @@ class ApkDownloadManager(context: Context) {
 
   private data class ApkValidationResult(
     val packageName: String? = null,
+    val versionCode: Long = 0L,
     val error: String? = null,
   )
 
@@ -595,7 +732,10 @@ class ApkDownloadManager(context: Context) {
       }
     }
 
-    return ApkValidationResult(packageName = basicInfo.packageName)
+    return ApkValidationResult(
+      packageName = basicInfo.packageName,
+      versionCode = PackageInfoCompat.getLongVersionCode(basicInfo),
+    )
   }
 
   private suspend fun installApkViaSessionOrFallback(

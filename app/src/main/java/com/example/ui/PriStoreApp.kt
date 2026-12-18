@@ -79,6 +79,7 @@ import com.example.data.firebase.FirebaseProvider
 import com.example.data.model.AppInstallStatus
 import com.example.data.model.AppWithStatus
 import com.example.data.model.UiState
+import com.example.data.remote.SelfUpdateCheckState
 import com.example.data.repository.StoreAppRepository
 import com.example.data.system.ApkDownloadManager
 import com.example.data.system.InstalledAppChecker
@@ -88,6 +89,7 @@ import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.LocalAnimatedVisibilityScope
 import com.example.ui.components.LocalRichMotionEnabled
 import com.example.ui.components.LocalSharedTransitionScope
+import com.example.ui.components.PriStoreSelfUpdateDialog
 import com.example.ui.components.StoreTabItem
 import com.example.ui.components.UnknownSourcesPermissionDialog
 import com.example.ui.components.hazeSourceIfSupported
@@ -176,6 +178,9 @@ fun PriStoreApp() {
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
   val pendingPermissionApp by viewModel.pendingInstallPermissionApp.collectAsStateWithLifecycle()
   val isAdminSaving by viewModel.adminSaving.collectAsStateWithLifecycle()
+  val selfUpdateState by viewModel.selfUpdateState.collectAsStateWithLifecycle()
+  val selfUpdateDownloadState by viewModel.selfUpdateDownloadState.collectAsStateWithLifecycle()
+  val showSelfUpdatePrompt by viewModel.showSelfUpdatePrompt.collectAsStateWithLifecycle()
 
   val isAdmin = userRole == com.example.data.model.UserRole.ADMIN
 
@@ -191,8 +196,10 @@ fun PriStoreApp() {
   }
 
   val allAppsList = (appsState as? UiState.Success)?.data ?: emptyList()
+  val hasSelfUpdate = selfUpdateState is SelfUpdateCheckState.UpdateAvailable
   val updatesCount =
-    allAppsList.count { it.installStatus is AppInstallStatus.UpdateAvailable }
+    allAppsList.count { it.installStatus is AppInstallStatus.UpdateAvailable } +
+      if (hasSelfUpdate) 1 else 0
   val adminPendingCount = if (isAdmin) pendingApprovalApps.size else 0
   val selectedDetailItem =
     selectedAppId?.let { id -> allAppsList.firstOrNull { it.app.id == id } }
@@ -318,6 +325,10 @@ fun PriStoreApp() {
                     appsState = appsState,
                     isAdmin = isAdmin,
                     isRefreshing = isRefreshing,
+                    selfUpdateState = selfUpdateState,
+                    selfUpdateDownloadState = selfUpdateDownloadState,
+                    onCheckSelfUpdate = { viewModel.checkForSelfUpdate(userInitiated = true) },
+                    onStartSelfUpdate = viewModel::startSelfUpdate,
                     onRefresh = viewModel::pullToRefresh,
                     onUpdateAll = viewModel::updateAllApps,
                     onAppClick = openAppDetail,
@@ -347,6 +358,10 @@ fun PriStoreApp() {
                     devRequests = devRequests,
                     createdDevCredentials = createdDevCredentials,
                     isSaving = isAdminSaving,
+                    selfUpdateState = selfUpdateState,
+                    selfUpdateDownloadState = selfUpdateDownloadState,
+                    onCheckSelfUpdate = { viewModel.checkForSelfUpdate(userInitiated = true) },
+                    onStartSelfUpdate = viewModel::startSelfUpdate,
                     onSignInEmail = viewModel::signInWithEmail,
                     onSendPasswordReset = viewModel::sendPasswordReset,
                     onSubmitDevRequest = viewModel::submitDevRequest,
@@ -526,6 +541,14 @@ fun PriStoreApp() {
         context.startActivity(viewModel.openUnknownSourcesSettings())
       },
       onDismiss = viewModel::dismissInstallPermissionDialog,
+    )
+  } else if (showSelfUpdatePrompt != null) {
+    val release = showSelfUpdatePrompt!!
+    PriStoreSelfUpdateDialog(
+      release = release,
+      downloadState = selfUpdateDownloadState,
+      onDismiss = { viewModel.dismissSelfUpdatePrompt(release.tagName) },
+      onUpdateClick = { viewModel.startSelfUpdate(release) },
     )
   }
 }

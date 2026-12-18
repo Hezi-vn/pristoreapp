@@ -81,11 +81,15 @@ import com.example.data.auth.AuthManager
 import com.example.data.model.CreatedDeveloperCredentials
 import com.example.data.model.DevRequest
 import com.example.data.model.DeveloperProfile
+import com.example.data.model.DownloadState
 import com.example.data.model.StoreApp
 import com.example.data.model.UserRole
+import com.example.data.remote.SelfUpdateCheckState
+import com.example.data.remote.SelfUpdateRelease
 import com.example.ui.components.ApplyLiquidDialogBlur
 import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.PriStoreSelfUpdateCard
 import com.example.ui.components.StoreScreenHeader
 import com.example.ui.components.UpdateGuideDialog
 import com.example.ui.components.hazeSourceIfSupported
@@ -106,6 +110,10 @@ fun AccountScreen(
   devRequests: List<DevRequest>,
   createdDevCredentials: CreatedDeveloperCredentials?,
   isSaving: Boolean,
+  selfUpdateState: SelfUpdateCheckState,
+  selfUpdateDownloadState: DownloadState,
+  onCheckSelfUpdate: () -> Unit,
+  onStartSelfUpdate: (SelfUpdateRelease) -> Unit,
   onSignInEmail: (email: String, password: String, onDone: (Boolean, String?) -> Unit) -> Unit,
   onSendPasswordReset: (email: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onSubmitDevRequest:
@@ -266,6 +274,13 @@ fun AccountScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
             profileCardContent(Modifier.fillMaxWidth())
+            PriStoreSelfUpdateCard(
+              checkState = selfUpdateState,
+              downloadState = selfUpdateDownloadState,
+              onCheckClick = onCheckSelfUpdate,
+              onUpdateClick = onStartSelfUpdate,
+              modifier = Modifier.fillMaxWidth(),
+            )
           }
 
           LazyColumn(
@@ -357,6 +372,16 @@ fun AccountScreen(
 
         item {
           profileCardContent(Modifier.fillMaxWidth().widthIn(max = 640.dp))
+        }
+
+        item {
+          PriStoreSelfUpdateCard(
+            checkState = selfUpdateState,
+            downloadState = selfUpdateDownloadState,
+            onCheckClick = onCheckSelfUpdate,
+            onUpdateClick = onStartSelfUpdate,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+          )
         }
 
         if (userRole == UserRole.USER) {
