@@ -2,8 +2,10 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,18 +43,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,10 +61,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,24 +72,29 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.widget.Toast
 import coil.compose.AsyncImage
 import com.example.data.model.AppInstallStatus
 import com.example.data.model.AppWithStatus
 import com.example.data.model.DownloadState
 import com.example.data.model.StoreApp
+import com.example.ui.components.AdaptiveScreenshotCard
 import com.example.ui.components.AppIconImage
+import com.example.ui.components.AppVideoPlayerDialog
 import com.example.ui.components.ApplyLiquidDialogBlur
 import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.InternalAppBadge
 import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LocalRichMotionEnabled
+import com.example.ui.components.VideoTrailerCard
 import com.example.ui.components.formatTimestampVi
 import com.example.ui.components.hazeSourceIfSupported
-import com.example.ui.components.liquidGlassSurface
 import com.example.ui.components.rememberLiquidHazeState
 import com.example.ui.components.sharedElementIfAvailable
 import com.example.ui.theme.LiquidGlassPalette
 import com.example.ui.theme.LocalLiquidGlassPalette
+import com.example.util.ShareAndVideoUtils
 
 @Composable
 fun AppDetailScreen(
@@ -102,15 +108,36 @@ fun AppDetailScreen(
 ) {
   BackHandler(onBack = onBack)
 
+  val context = LocalContext.current
   val app = item.app
   val isInternalBlocked = app.internal && !isAdmin
   val palette = LocalLiquidGlassPalette.current
+  val richMotion = LocalRichMotionEnabled.current
   val screenHazeState = rememberLiquidHazeState()
   var previewImageUrl by remember { mutableStateOf<String?>(null) }
+  var playingVideoUrl by remember { mutableStateOf<String?>(null) }
+
+  val hasMedia = app.videoUrl.isNotBlank() || app.screenshots.isNotEmpty()
+
+  val onShareClick: () -> Unit = {
+    val ok = ShareAndVideoUtils.shareApp(context, app)
+    if (!ok) {
+      Toast.makeText(context, "Không thể mở menu chia sẻ.", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  val onVideoClick: () -> Unit = {
+    val cleanUrl = app.videoUrl.trim()
+    if (ShareAndVideoUtils.isDirectVideoUrl(cleanUrl)) {
+      playingVideoUrl = cleanUrl
+    } else if (!ShareAndVideoUtils.openExternalVideo(context, cleanUrl)) {
+      Toast.makeText(context, "Không thể mở liên kết video giới thiệu.", Toast.LENGTH_SHORT).show()
+    }
+  }
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
       val isWideLayout = maxWidth >= 640.dp
-      val screenshotHeight = if (maxHeight < 480.dp) 220.dp else 300.dp
+      val screenshotHeight = if (maxHeight < 480.dp) 210.dp else 250.dp
 
       if (isWideLayout) {
         Column(
@@ -125,6 +152,7 @@ fun AppDetailScreen(
             app = app,
             palette = palette,
             onBack = onBack,
+            onShare = onShareClick,
             modifier = Modifier.fillMaxWidth().widthIn(max = 1200.dp),
           )
           Spacer(Modifier.height(12.dp))
@@ -164,13 +192,13 @@ fun AppDetailScreen(
                   .padding(bottom = 16.dp),
               verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-              if (app.screenshots.isNotEmpty()) {
-                DetailScreenshotsSection(
+              if (hasMedia) {
+                DetailMediaSection(
                   app = app,
                   palette = palette,
                   transitionPrefix = transitionPrefix,
-                  itemWidth = (screenshotHeight * 0.62f),
                   itemHeight = screenshotHeight,
+                  onVideoClick = onVideoClick,
                   onPreview = { previewImageUrl = it },
                   modifier = Modifier.fillMaxWidth(),
                 )
@@ -207,6 +235,7 @@ fun AppDetailScreen(
                 app = app,
                 palette = palette,
                 onBack = onBack,
+                onShare = onShareClick,
                 modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
               )
             }
@@ -221,14 +250,14 @@ fun AppDetailScreen(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
               )
             }
-            if (app.screenshots.isNotEmpty()) {
+            if (hasMedia) {
               item {
-                DetailScreenshotsSection(
+                DetailMediaSection(
                   app = app,
                   palette = palette,
                   transitionPrefix = transitionPrefix,
-                  itemWidth = 210.dp,
-                  itemHeight = 360.dp,
+                  itemHeight = 250.dp,
+                  onVideoClick = onVideoClick,
                   onPreview = { previewImageUrl = it },
                   modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
                 )
@@ -273,12 +302,39 @@ fun AppDetailScreen(
                 )
               }
             },
+            trailingContent = {
+              IconButton(
+                onClick = onShareClick,
+                modifier = Modifier.testTag("detail_scrolled_share_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Share,
+                  contentDescription = "Chia sẻ ứng dụng",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              }
+            },
             modifier = Modifier.align(Alignment.TopCenter),
           )
         }
       }
 
       if (previewImageUrl != null) {
+        var revealPreview by remember(previewImageUrl) { mutableStateOf(!richMotion) }
+        LaunchedEffect(previewImageUrl) { revealPreview = true }
+        val previewScale by
+          animateFloatAsState(
+            targetValue = if (revealPreview) 1f else 0.9f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+            label = "previewScale",
+          )
+        val previewAlpha by
+          animateFloatAsState(
+            targetValue = if (revealPreview) 1f else 0f,
+            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+            label = "previewAlpha",
+          )
+
         Dialog(
           onDismissRequest = { previewImageUrl = null },
           properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -287,7 +343,7 @@ fun AppDetailScreen(
           Box(
             modifier =
               Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.88f))
+                .background(Color.Black.copy(alpha = 0.88f * previewAlpha))
                 .clickable { previewImageUrl = null },
             contentAlignment = Alignment.Center,
           ) {
@@ -295,7 +351,14 @@ fun AppDetailScreen(
               model = previewImageUrl,
               contentDescription = "Xem ảnh màn hình",
               contentScale = ContentScale.Fit,
-              modifier = Modifier.fillMaxSize().padding(20.dp),
+              modifier =
+                Modifier.fillMaxSize()
+                  .padding(20.dp)
+                  .graphicsLayer {
+                    scaleX = previewScale
+                    scaleY = previewScale
+                    alpha = previewAlpha
+                  },
             )
             IconButton(
               onClick = { previewImageUrl = null },
@@ -315,6 +378,19 @@ fun AppDetailScreen(
           }
         }
       }
+
+      if (playingVideoUrl != null) {
+        AppVideoPlayerDialog(
+          appName = app.name,
+          videoUrl = playingVideoUrl!!,
+          onDismiss = { playingVideoUrl = null },
+          onOpenExternal = {
+            if (!ShareAndVideoUtils.openExternalVideo(context, playingVideoUrl!!)) {
+              Toast.makeText(context, "Không thể mở trình phát video ngoài.", Toast.LENGTH_SHORT).show()
+            }
+          },
+        )
+      }
   }
 }
 
@@ -323,6 +399,7 @@ private fun DetailTopBar(
   app: StoreApp,
   palette: LiquidGlassPalette,
   onBack: () -> Unit,
+  onShare: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Row(
@@ -332,7 +409,7 @@ private fun DetailTopBar(
     Surface(
       shape = CircleShape,
       color = palette.glassFillElevated,
-      border = androidx.compose.foundation.BorderStroke(1.dp, palette.glassBorderTop),
+      border = BorderStroke(1.dp, palette.glassBorderTop),
       shadowElevation = 8.dp,
     ) {
       IconButton(
@@ -356,6 +433,24 @@ private fun DetailTopBar(
     )
     if (app.internal) {
       InternalAppBadge()
+      Spacer(Modifier.width(8.dp))
+    }
+    Surface(
+      shape = CircleShape,
+      color = palette.glassFillElevated,
+      border = BorderStroke(1.dp, palette.glassBorderTop),
+      shadowElevation = 8.dp,
+    ) {
+      IconButton(
+        onClick = onShare,
+        modifier = Modifier.testTag("detail_share_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Share,
+          contentDescription = "Chia sẻ ứng dụng",
+          tint = MaterialTheme.colorScheme.primary,
+        )
+      }
     }
   }
 }
@@ -374,7 +469,10 @@ private fun DetailHeroCard(
   LiquidGlassCard(
     shape = RoundedCornerShape(28.dp),
     elevated = true,
-    modifier = modifier.animateContentSize(tween(180, easing = FastOutSlowInEasing)),
+    modifier =
+      modifier.animateContentSize(
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+      ),
   ) {
       Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -520,49 +618,51 @@ private fun DetailHeroCard(
 }
 
 @Composable
-private fun DetailScreenshotsSection(
+private fun DetailMediaSection(
   app: StoreApp,
   palette: LiquidGlassPalette,
   transitionPrefix: String,
-  itemWidth: Dp,
   itemHeight: Dp,
+  onVideoClick: () -> Unit,
   onPreview: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val sectionTitle =
+    if (app.videoUrl.isNotBlank() && app.screenshots.isNotEmpty()) "Video & Ảnh màn hình"
+    else if (app.videoUrl.isNotBlank()) "Video giới thiệu"
+    else "Ảnh chụp màn hình"
+
   Column(modifier = modifier) {
     Text(
-      text = "Ảnh chụp màn hình",
+      text = sectionTitle,
       style = MaterialTheme.typography.titleLarge,
       fontWeight = FontWeight.Bold,
       modifier = Modifier.padding(bottom = 10.dp),
     )
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      itemsIndexed(app.screenshots, key = { index, url -> "${index}_$url" }) { index, url ->
-        val shape = RoundedCornerShape(22.dp)
-        Box(
-          modifier =
-            Modifier.width(itemWidth)
-              .height(itemHeight)
-              .clip(shape)
-              .background(palette.glassFill)
-              .border(1.dp, palette.glassBorderTop, shape)
-              .clickable { onPreview(url) }
-        ) {
-          AsyncImage(
-            model = url,
-            contentDescription = "Ảnh màn hình ${app.name}",
-            contentScale = ContentScale.Crop,
-            modifier =
-              Modifier.fillMaxSize()
-                .then(
-                  if (index == 0) {
-                    Modifier.sharedElementIfAvailable("${transitionPrefix}_hero_${app.id}")
-                  } else {
-                    Modifier
-                  }
-                ),
+      if (app.videoUrl.isNotBlank()) {
+        item(key = "video_trailer_${app.id}") {
+          VideoTrailerCard(
+            appName = app.name,
+            videoUrl = app.videoUrl,
+            fallbackImageUrl = app.screenshots.firstOrNull().orEmpty(),
+            palette = palette,
+            cardHeight = itemHeight,
+            onClick = onVideoClick,
           )
         }
+      }
+      itemsIndexed(app.screenshots, key = { index, url -> "${index}_$url" }) { index, url ->
+        AdaptiveScreenshotCard(
+          url = url,
+          appName = app.name,
+          orientationMode = app.screenshotOrientation,
+          palette = palette,
+          cardHeight = itemHeight,
+          sharedElementKey =
+            if (index == 0) "${transitionPrefix}_hero_${app.id}" else null,
+          onClick = { onPreview(url) },
+        )
       }
     }
   }

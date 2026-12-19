@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppInstallStatus
 import com.example.data.model.AppWithStatus
@@ -60,6 +63,7 @@ import com.example.ui.components.FloatingLiquidScrolledBar
 import com.example.ui.components.InternalAppBadge
 import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LocalRichMotionEnabled
 import com.example.ui.components.PriStoreSelfUpdateCard
 import com.example.ui.components.StoreScreenHeader
 import com.example.ui.components.UpdateGuideDialog
@@ -89,6 +93,7 @@ fun UpdatesScreen(
   var showUpdateGuide by remember { mutableStateOf(false) }
   val screenHazeState = rememberLiquidHazeState()
   val listState = rememberLazyListState()
+  val richMotion = LocalRichMotionEnabled.current
   val showFloatingHeader by
     remember {
       derivedStateOf {
@@ -255,14 +260,40 @@ fun UpdatesScreen(
                   isAdmin = isAdmin,
                   onAppClick = { onAppClick(it, "updates") },
                   onActionClick = onActionClick,
-                  modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                  modifier =
+                    Modifier.fillMaxWidth().widthIn(max = maxContentWidth).let { mod ->
+                      if (richMotion) {
+                        mod.animateItem(
+                          fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                          placementSpec =
+                            spring<IntOffset>(
+                              dampingRatio = 0.8f,
+                              stiffness = Spring.StiffnessMediumLow,
+                            ),
+                          fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                        )
+                      } else mod
+                    },
                 )
               }
             } else {
               val rows = updates.chunked(columns)
               items(rows, key = { row -> "upd_row_${row.joinToString("_") { it.app.id }}" }) { row ->
                 Row(
-                  modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                  modifier =
+                    Modifier.fillMaxWidth().widthIn(max = maxContentWidth).let { mod ->
+                      if (richMotion) {
+                        mod.animateItem(
+                          fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                          placementSpec =
+                            spring<IntOffset>(
+                              dampingRatio = 0.8f,
+                              stiffness = Spring.StiffnessMediumLow,
+                            ),
+                          fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                        )
+                      } else mod
+                    },
                   horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                   row.forEach { item ->

@@ -3,9 +3,15 @@ package com.example.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +41,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -65,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,10 +91,10 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.example.config.CloudinaryConfig
 import com.example.data.model.AppCategories
+import com.example.data.model.ScreenshotOrientations
 import com.example.data.model.StoreApp
 import com.example.data.remote.CloudinaryUploader
 import com.example.data.remote.ValidatedImageInfo
-import androidx.compose.ui.draw.shadow
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.ApplyLiquidDialogBlur
 import com.example.ui.components.GlassSwitch
@@ -94,6 +102,7 @@ import com.example.ui.components.UpdateGuideDialog
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.UpdateBadgeRed
+import com.example.util.ShareAndVideoUtils
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -157,6 +166,12 @@ fun AdminAppFormDialog(
       addAll(initialApp?.screenshots?.take(CloudinaryConfig.MAX_SCREENSHOTS) ?: emptyList())
     }
   }
+  var screenshotOrientation by remember(initialApp) {
+    mutableStateOf(
+      ScreenshotOrientations.normalize(initialApp?.screenshotOrientation ?: ScreenshotOrientations.AUTO)
+    )
+  }
+  var videoUrl by remember(initialApp) { mutableStateOf(initialApp?.videoUrl ?: "") }
   val screenshotTasks = remember { mutableStateListOf<ScreenshotUploadTask>() }
   var screenshotError by remember { mutableStateOf<String?>(null) }
   var screenshotSmallWarning by remember { mutableStateOf<String?>(null) }
@@ -677,7 +692,7 @@ fun AdminAppFormDialog(
                     fontWeight = FontWeight.Bold,
                   )
                   Text(
-                    text = "Nhấn giữ kéo để đổi thứ tự • Bấm × để xóa",
+                    text = "Hỗ trợ ảnh dọc & ngang • Nhấn giữ kéo đổi thứ tự • Bấm × để xóa",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -697,6 +712,57 @@ fun AdminAppFormDialog(
                   )
                   Spacer(Modifier.width(6.dp))
                   Text("Chọn ảnh")
+                }
+              }
+
+              // Screenshot orientation segmented selector
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(palette.glassFill)
+                    .border(0.8.dp, palette.glassBorderBottom, CircleShape)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                val options =
+                  listOf(
+                    ScreenshotOrientations.AUTO to "Tự động",
+                    ScreenshotOrientations.PORTRAIT to "Ảnh dọc",
+                    ScreenshotOrientations.LANDSCAPE to "Ảnh ngang",
+                  )
+                options.forEach { (mode, label) ->
+                  val selected = screenshotOrientation == mode
+                  val bgColor by
+                    animateColorAsState(
+                      targetValue = if (selected) palette.accentBlue else Color.Transparent,
+                      animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                      label = "orientBg_$mode",
+                    )
+                  val textColor by
+                    animateColorAsState(
+                      targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                      animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                      label = "orientText_$mode",
+                    )
+                  Box(
+                    modifier =
+                      Modifier.weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .clickable { screenshotOrientation = mode }
+                        .testTag("form_orientation_$mode"),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Text(
+                      text = label,
+                      style = MaterialTheme.typography.labelMedium,
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      color = textColor,
+                      maxLines = 1,
+                    )
+                  }
                 }
               }
 
@@ -782,6 +848,7 @@ fun AdminAppFormDialog(
               if (screenshotUrls.isNotEmpty()) {
                 ReorderableScreenshotStrip(
                   urls = screenshotUrls,
+                  orientationMode = screenshotOrientation,
                   onSwap = { from, to ->
                     if (from in screenshotUrls.indices && to in screenshotUrls.indices && from != to) {
                       val item = screenshotUrls.removeAt(from)
@@ -794,6 +861,108 @@ fun AdminAppFormDialog(
                     }
                   },
                 )
+              }
+            }
+
+            // VIDEO TRAILER SECTION (optional, like Google Play)
+            val ytPreviewId = remember(videoUrl) { ShareAndVideoUtils.extractYouTubeVideoId(videoUrl) }
+            val isDirectVideo = remember(videoUrl) { ShareAndVideoUtils.isDirectVideoUrl(videoUrl) }
+            Column(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .animateContentSize(
+                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+                  )
+                  .clip(RoundedCornerShape(20.dp))
+                  .background(palette.pillTrack.copy(alpha = 0.45f))
+                  .border(0.8.dp, palette.glassBorderTop, RoundedCornerShape(20.dp))
+                  .padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Videocam,
+                  contentDescription = null,
+                  tint = palette.accentBlue,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = "Video giới thiệu (tùy chọn)",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              OutlinedTextField(
+                value = videoUrl,
+                onValueChange = { videoUrl = it },
+                label = { Text("Link YouTube hoặc MP4 trực tiếp") },
+                placeholder = { Text("https://youtu.be/... hoặc https://.../video.mp4") },
+                singleLine = true,
+                trailingIcon =
+                  if (videoUrl.isNotEmpty()) {
+                    {
+                      IconButton(onClick = { videoUrl = "" }) {
+                        Icon(
+                          imageVector = Icons.Rounded.Close,
+                          contentDescription = "Xóa link video",
+                        )
+                      }
+                    }
+                  } else null,
+                modifier = Modifier.fillMaxWidth().testTag("form_video_url"),
+              )
+              if (videoUrl.isNotBlank()) {
+                when {
+                  ytPreviewId != null -> {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      AsyncImage(
+                        model = ShareAndVideoUtils.youTubeThumbnailUrl(ytPreviewId),
+                        contentDescription = "Ảnh thu nhỏ video YouTube",
+                        contentScale = ContentScale.Crop,
+                        modifier =
+                          Modifier.width(96.dp)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(0.8.dp, palette.glassBorderTop, RoundedCornerShape(10.dp)),
+                      )
+                      Text(
+                        text = "Đã nhận diện video YouTube hợp lệ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accentBlue,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                    }
+                  }
+                  isDirectVideo -> {
+                    Text(
+                      text = "Đã nhận diện video trực tiếp (phát ngay trong PriStore)",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = palette.accentBlue,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
+                  !ShareAndVideoUtils.isValidVideoUrl(videoUrl) -> {
+                    Text(
+                      text = "Link video phải bắt đầu bằng http:// hoặc https://",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.error,
+                    )
+                  }
+                  else -> {
+                    Text(
+                      text = "Video sẽ mở bằng trình duyệt hoặc ứng dụng ngoài khi bấm phát",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
               }
             }
 
@@ -885,6 +1054,7 @@ fun AdminAppFormDialog(
                 val vCode = versionCodeText.toLongOrNull()
                 val cleanPkg = packageName.trim()
                 val cleanApk = apkUrl.trim()
+                val cleanVideo = videoUrl.trim()
                 when {
                   anyImageUploading ->
                     formError = "Vui lòng đợi quá trình tải ảnh lên Cloudinary hoàn tất."
@@ -900,6 +1070,8 @@ fun AdminAppFormDialog(
                     formError = "Vui lòng chọn danh mục trong danh sách."
                   !cleanApk.startsWith("http://") && !cleanApk.startsWith("https://") ->
                     formError = "Link tải APK phải bắt đầu bằng http:// hoặc https://."
+                  cleanVideo.isNotEmpty() && !ShareAndVideoUtils.isValidVideoUrl(cleanVideo) ->
+                    formError = "Link video giới thiệu phải bắt đầu bằng http:// hoặc https://."
                   ghiChuCapNhat.isBlank() ->
                     formError = "Vui lòng nhập ghi chú cập nhật (Có gì mới)."
                   else -> {
@@ -915,6 +1087,8 @@ fun AdminAppFormDialog(
                         category = category.trim(),
                         icon = icon.trim(),
                         screenshots = screenshotUrls.take(CloudinaryConfig.MAX_SCREENSHOTS),
+                        screenshotOrientation = screenshotOrientation,
+                        videoUrl = cleanVideo,
                         ghiChuCapNhat = ghiChuCapNhat.trim(),
                         description = description.trim(),
                         noiBat = noiBat,
@@ -974,14 +1148,18 @@ fun AdminAppFormDialog(
 @Composable
 private fun ReorderableScreenshotStrip(
   urls: List<String>,
+  orientationMode: String,
   onSwap: (from: Int, to: Int) -> Unit,
   onRemove: (index: Int) -> Unit,
 ) {
   val palette = LocalLiquidGlassPalette.current
   val density = LocalDensity.current
-  val cardWidth = 92.dp
+  val isForcedLandscape = orientationMode == ScreenshotOrientations.LANDSCAPE
+  val isForcedPortrait = orientationMode == ScreenshotOrientations.PORTRAIT
+  val baseHeight = if (isForcedLandscape) 94.dp else 132.dp
+  val defaultCardWidth = if (isForcedLandscape) 156.dp else 88.dp
   val spacing = 10.dp
-  val stepPx = with(density) { (cardWidth + spacing).toPx() }
+  val stepPx = with(density) { (defaultCardWidth + spacing).toPx() }
 
   var draggingIndex by remember { mutableIntStateOf(-1) }
   var dragOffsetX by remember { mutableFloatStateOf(0f) }
@@ -989,9 +1167,32 @@ private fun ReorderableScreenshotStrip(
   Row(
     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
     horizontalArrangement = Arrangement.spacedBy(spacing),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
     urls.forEachIndexed { index, url ->
       val isDragging = draggingIndex == index
+      var detectedLandscape by remember(url) { mutableStateOf<Boolean?>(null) }
+      val showWide =
+        when {
+          isForcedLandscape -> true
+          isForcedPortrait -> false
+          else -> detectedLandscape ?: false
+        }
+      val targetWidth = if (showWide) 156.dp else 88.dp
+      val targetHeight = if (showWide && !isForcedLandscape) 94.dp else baseHeight
+      val animatedWidth by
+        animateDpAsState(
+          targetValue = targetWidth,
+          animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+          label = "stripWidth_$index",
+        )
+      val animatedHeight by
+        animateDpAsState(
+          targetValue = targetHeight,
+          animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+          label = "stripHeight_$index",
+        )
+
       Box(
         modifier =
           Modifier.zIndex(if (isDragging) 10f else 0f)
@@ -1000,8 +1201,8 @@ private fun ReorderableScreenshotStrip(
               scaleX = if (isDragging) 1.05f else 1f
               scaleY = if (isDragging) 1.05f else 1f
             }
-            .width(cardWidth)
-            .height(148.dp)
+            .width(animatedWidth)
+            .height(animatedHeight)
             .clip(RoundedCornerShape(16.dp))
             .background(palette.glassFill)
             .border(
@@ -1009,7 +1210,7 @@ private fun ReorderableScreenshotStrip(
               color = if (isDragging) palette.accentBlue else palette.glassBorderTop,
               shape = RoundedCornerShape(16.dp),
             )
-            .pointerInput(urls.size, index) {
+            .pointerInput(urls.size, index, stepPx) {
               detectDragGesturesAfterLongPress(
                 onDragStart = {
                   draggingIndex = index
@@ -1046,6 +1247,12 @@ private fun ReorderableScreenshotStrip(
           model = url,
           contentDescription = "Ảnh màn hình ${index + 1}",
           contentScale = ContentScale.Crop,
+          onSuccess = { state ->
+            val size = state.painter.intrinsicSize
+            if (size.width > 0f && size.height > 0f) {
+              detectedLandscape = size.width > size.height * 1.08f
+            }
+          },
           modifier = Modifier.fillMaxSize(),
         )
 

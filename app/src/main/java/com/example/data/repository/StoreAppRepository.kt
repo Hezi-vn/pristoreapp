@@ -7,6 +7,7 @@ import com.example.data.model.AppCategories
 import com.example.data.model.AppStatusValues
 import com.example.data.model.DevRequest
 import com.example.data.model.DeveloperProfile
+import com.example.data.model.ScreenshotOrientations
 import com.example.data.model.StoreApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -152,6 +153,7 @@ class StoreAppRepository(
       val resolvedInternal = if (isAdmin) app.internal else false
       val resolvedRejectReason = if (isAdmin) "" else ""
 
+      val normalizedOrientation = ScreenshotOrientations.normalize(app.screenshotOrientation)
       val payload =
         app.toFirestoreMap(
           resolvedOwnerUid = resolvedOwnerUid,
@@ -159,13 +161,27 @@ class StoreAppRepository(
           resolvedStatus = resolvedStatus,
           resolvedRejectReason = resolvedRejectReason,
           resolvedInternal = resolvedInternal,
+          includeVideoUrl = app.videoUrl.isNotBlank() || isEdit,
+          includeScreenshotOrientation =
+            normalizedOrientation != ScreenshotOrientations.AUTO || isEdit,
         )
 
       val docRef =
         if (isEdit && app.id.isNotBlank()) {
-          db.collection(COLLECTION_APPS).document(app.id).also {
-            it.update(payload).await()
+          val ref = db.collection(COLLECTION_APPS).document(app.id)
+          val existingSnap = runCatching { ref.get().await() }.getOrNull()
+          val cleanPayload = payload.toMutableMap()
+          if (app.videoUrl.isBlank() && existingSnap?.contains("videoUrl") != true) {
+            cleanPayload.remove("videoUrl")
           }
+          if (
+            normalizedOrientation == ScreenshotOrientations.AUTO &&
+              existingSnap?.contains("screenshotOrientation") != true
+          ) {
+            cleanPayload.remove("screenshotOrientation")
+          }
+          ref.update(cleanPayload).await()
+          ref
         } else {
           db.collection(COLLECTION_APPS).document().also {
             it.set(payload).await()
@@ -356,6 +372,15 @@ class StoreAppRepository(
     require(apkUrl.trim().startsWith("http://") || apkUrl.trim().startsWith("https://")) {
       "Link tải APK phải bắt đầu bằng http:// hoặc https://."
     }
+    val cleanVideo = app.videoUrl.trim()
+    if (cleanVideo.isNotEmpty()) {
+      require(
+        (cleanVideo.startsWith("http://") || cleanVideo.startsWith("https://")) &&
+          cleanVideo.length <= 1000
+      ) {
+        "Link video giới thiệu phải bắt đầu bằng http:// hoặc https://."
+      }
+    }
     require(app.ghiChuCapNhat.trim().length in 1..2000) {
       "Ghi chú cập nhật (Có gì mới) là bắt buộc."
     }
@@ -423,6 +448,9 @@ class StoreAppRepository(
         name = doc.safeString("name", "ten"),
         icon = doc.safeString("icon", "iconUrl"),
         screenshots = screenshots,
+        screenshotOrientation =
+          ScreenshotOrientations.normalize(doc.safeString("screenshotOrientation")),
+        videoUrl = doc.safeString("videoUrl", "trailerUrl"),
         description = doc.safeString("description", "moTa"),
         packageName = doc.safeString("packageName"),
         versionCode = versionCode,

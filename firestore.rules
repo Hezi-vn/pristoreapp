@@ -50,7 +50,9 @@ service cloud.firestore {
              data.internal is bool &&
              data.ngayCapNhat is timestamp && data.ngayCapNhat <= request.time &&
              data.ghiChuCapNhat is string && data.ghiChuCapNhat.size() >= 1 && data.ghiChuCapNhat.size() <= 2000 &&
-             data.noiBat is bool;
+             data.noiBat is bool &&
+             (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 1000)) &&
+             (!('screenshotOrientation' in data) || (data.screenshotOrientation in ['auto', 'portrait', 'landscape']));
     }
 
     match /apps/{appId} {
@@ -73,10 +75,10 @@ service cloud.firestore {
                          'ghiChuCapNhat', 'noiBat'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'name', 'icon', 'screenshots', 'description', 'packageName',
-                         'versionCode', 'versionName', 'size', 'category', 'ownerUid',
-                         'ownerName', 'status', 'rejectReason', 'internal', 'ngayCapNhat',
-                         'ghiChuCapNhat', 'noiBat'
+                         'name', 'icon', 'screenshots', 'screenshotOrientation', 'videoUrl',
+                         'description', 'packageName', 'versionCode', 'versionName', 'size',
+                         'category', 'ownerUid', 'ownerName', 'status', 'rejectReason', 'internal',
+                         'ngayCapNhat', 'ghiChuCapNhat', 'noiBat'
                        ]) &&
                        isValidAppItem(incoming()) && (
                          isAdmin() ||
@@ -100,10 +102,10 @@ service cloud.firestore {
                            incoming().status == 'pending' &&
                            incoming().internal == false &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'name', 'icon', 'screenshots', 'description', 'packageName',
-                             'versionCode', 'versionName', 'size', 'category', 'ownerName',
-                             'status', 'rejectReason', 'internal', 'ngayCapNhat',
-                             'ghiChuCapNhat', 'noiBat'
+                             'name', 'icon', 'screenshots', 'screenshotOrientation', 'videoUrl',
+                             'description', 'packageName', 'versionCode', 'versionName', 'size',
+                             'category', 'ownerName', 'status', 'rejectReason', 'internal',
+                             'ngayCapNhat', 'ghiChuCapNhat', 'noiBat'
                            ])
                          )
                        );

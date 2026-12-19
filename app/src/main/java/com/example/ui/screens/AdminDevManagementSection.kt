@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -39,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppStatusValues
 import com.example.data.model.DevRequest
@@ -56,6 +61,7 @@ import com.example.ui.components.AppIconImage
 import com.example.ui.components.AppStatusBadge
 import com.example.ui.components.InternalAppBadge
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LocalRichMotionEnabled
 import com.example.ui.components.formatTimestampVi
 import com.example.ui.theme.LiquidGlassPalette
 import com.example.ui.theme.SuccessGreen
@@ -143,10 +149,28 @@ fun LazyListScope.developerMyAppsSection(
     }
   } else {
     items(myApps, key = { "my_${it.id}" }) { app ->
+      val richMotion = LocalRichMotionEnabled.current
       LiquidGlassCard(
         shape = RoundedCornerShape(20.dp),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
+        modifier =
+          Modifier.fillMaxWidth()
+            .widthIn(max = maxCardWidth)
+            .let { mod ->
+              if (richMotion) {
+                mod.animateItem(
+                  fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                  placementSpec =
+                    spring<IntOffset>(
+                      dampingRatio = 0.8f,
+                      stiffness = Spring.StiffnessMediumLow,
+                    ),
+                  fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                )
+              } else {
+                mod
+              }
+            },
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
           Row(
@@ -306,6 +330,7 @@ fun LazyListScope.adminManagementSection(
               .padding(4.dp),
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+          val richMotion = LocalRichMotionEnabled.current
           AdminSubTab.entries.forEach { tab ->
             val selected = tab == selectedTab
             val badge =
@@ -314,13 +339,28 @@ fun LazyListScope.adminManagementSection(
                 AdminSubTab.PENDING -> pendingApps.size
                 AdminSubTab.REQUESTS -> pendingRequestsCount
               }
+            val bgColor by
+              animateColorAsState(
+                targetValue = if (selected) palette.accentBlue else Color.Transparent,
+                animationSpec =
+                  if (richMotion) spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)
+                  else snap(),
+                label = "adminTabBg_${tab.name}",
+              )
+            val textColor by
+              animateColorAsState(
+                targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                animationSpec =
+                  if (richMotion) spring(stiffness = Spring.StiffnessMedium) else snap(),
+                label = "adminTabText_${tab.name}",
+              )
             Box(
               modifier =
                 Modifier.weight(1f)
                   .minimumInteractiveComponentSize()
                   .height(44.dp)
                   .clip(CircleShape)
-                  .background(if (selected) palette.accentBlue else Color.Transparent)
+                  .background(bgColor)
                   .clickable { onSelectTab(tab) }
                   .testTag("admin_tab_${tab.name.lowercase()}"),
               contentAlignment = Alignment.Center,
@@ -333,7 +373,7 @@ fun LazyListScope.adminManagementSection(
                   text = tab.label,
                   style = MaterialTheme.typography.labelMedium,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                  color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                  color = textColor,
                   maxLines = 1,
                 )
                 if (badge > 0) {
@@ -380,10 +420,28 @@ fun LazyListScope.adminManagementSection(
         }
       } else {
         items(allApps, key = { "admin_${it.id}" }) { app ->
+          val richMotion = LocalRichMotionEnabled.current
           LiquidGlassCard(
             shape = RoundedCornerShape(20.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
+            modifier =
+              Modifier.fillMaxWidth()
+                .widthIn(max = maxCardWidth)
+                .let { mod ->
+                  if (richMotion) {
+                    mod.animateItem(
+                      fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                      placementSpec =
+                        spring<IntOffset>(
+                          dampingRatio = 0.8f,
+                          stiffness = Spring.StiffnessMediumLow,
+                        ),
+                      fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                    )
+                  } else {
+                    mod
+                  }
+                },
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -469,9 +527,27 @@ fun LazyListScope.adminManagementSection(
         }
       } else {
         items(pendingApps, key = { "pending_${it.id}" }) { app ->
+          val richMotion = LocalRichMotionEnabled.current
           LiquidGlassCard(
             shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
+            modifier =
+              Modifier.fillMaxWidth()
+                .widthIn(max = maxCardWidth)
+                .let { mod ->
+                  if (richMotion) {
+                    mod.animateItem(
+                      fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                      placementSpec =
+                        spring<IntOffset>(
+                          dampingRatio = 0.8f,
+                          stiffness = Spring.StiffnessMediumLow,
+                        ),
+                      fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                    )
+                  } else {
+                    mod
+                  }
+                },
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
               Row(verticalAlignment = Alignment.CenterVertically) {
@@ -579,9 +655,27 @@ fun LazyListScope.adminManagementSection(
       } else {
         items(devRequests, key = { "req_${it.id}" }) { req ->
           val isProcessed = req.status != "pending"
+          val richMotion = LocalRichMotionEnabled.current
           LiquidGlassCard(
             shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth().widthIn(max = maxCardWidth),
+            modifier =
+              Modifier.fillMaxWidth()
+                .widthIn(max = maxCardWidth)
+                .let { mod ->
+                  if (richMotion) {
+                    mod.animateItem(
+                      fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                      placementSpec =
+                        spring<IntOffset>(
+                          dampingRatio = 0.8f,
+                          stiffness = Spring.StiffnessMediumLow,
+                        ),
+                      fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                    )
+                  } else {
+                    mod
+                  }
+                },
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
               Row(

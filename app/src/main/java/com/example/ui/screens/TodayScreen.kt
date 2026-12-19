@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,12 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppWithStatus
 import com.example.data.model.UiState
 import com.example.ui.components.EmptyGlassState
 import com.example.ui.components.FeaturedAppCard
 import com.example.ui.components.FloatingLiquidScrolledBar
+import com.example.ui.components.LocalRichMotionEnabled
 import com.example.ui.components.StoreAppRowCard
 import com.example.ui.components.StoreScreenHeader
 import com.example.ui.components.hazeSourceIfSupported
@@ -56,6 +60,7 @@ fun TodayScreen(
     SimpleDateFormat("EEEE, d 'tháng' M", Locale.forLanguageTag("vi-VN")).format(Date())
   val screenHazeState = rememberLiquidHazeState()
   val listState = rememberLazyListState()
+  val richMotion = LocalRichMotionEnabled.current
   val showFloatingHeader by
     remember {
       derivedStateOf {
@@ -137,7 +142,20 @@ fun TodayScreen(
                     onCardClick = { onAppClick(item, "today_feat") },
                     onActionClick = { onActionClick(item) },
                     transitionPrefix = "today_feat",
-                    modifier = Modifier.widthIn(max = maxContentWidth),
+                    modifier =
+                      Modifier.widthIn(max = maxContentWidth).let { mod ->
+                        if (richMotion) {
+                          mod.animateItem(
+                            fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            placementSpec =
+                              spring<IntOffset>(
+                                dampingRatio = 0.8f,
+                                stiffness = Spring.StiffnessMediumLow,
+                              ),
+                            fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                          )
+                        } else mod
+                      },
                   )
                 }
               } else {
@@ -147,7 +165,20 @@ fun TodayScreen(
                   key = { row -> "featured_row_${row.joinToString("_") { it.app.id }}" },
                 ) { row ->
                   Row(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                    modifier =
+                      Modifier.fillMaxWidth().widthIn(max = maxContentWidth).let { mod ->
+                        if (richMotion) {
+                          mod.animateItem(
+                            fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            placementSpec =
+                              spring<IntOffset>(
+                                dampingRatio = 0.8f,
+                                stiffness = Spring.StiffnessMediumLow,
+                              ),
+                            fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                          )
+                        } else mod
+                      },
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
                     row.forEach { item ->
@@ -187,7 +218,20 @@ fun TodayScreen(
                       onClick = { onAppClick(item, "today_row") },
                       onActionClick = { onActionClick(item) },
                       transitionPrefix = "today_row",
-                      modifier = Modifier.widthIn(max = maxContentWidth),
+                      modifier =
+                        Modifier.widthIn(max = maxContentWidth).let { mod ->
+                          if (richMotion) {
+                            mod.animateItem(
+                              fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                              placementSpec =
+                                spring<IntOffset>(
+                                  dampingRatio = 0.8f,
+                                  stiffness = Spring.StiffnessMediumLow,
+                                ),
+                              fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                            )
+                          } else mod
+                        },
                     )
                   }
                 } else {
@@ -197,7 +241,20 @@ fun TodayScreen(
                     key = { row -> "recent_row_${row.joinToString("_") { it.app.id }}" },
                   ) { row ->
                     Row(
-                      modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                      modifier =
+                        Modifier.fillMaxWidth().widthIn(max = maxContentWidth).let { mod ->
+                          if (richMotion) {
+                            mod.animateItem(
+                              fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                              placementSpec =
+                                spring<IntOffset>(
+                                  dampingRatio = 0.8f,
+                                  stiffness = Spring.StiffnessMediumLow,
+                                ),
+                              fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                            )
+                          } else mod
+                        },
                       horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                       row.forEach { item ->

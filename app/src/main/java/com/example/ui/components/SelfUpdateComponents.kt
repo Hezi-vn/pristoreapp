@@ -1,8 +1,18 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,10 +32,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,9 +46,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
@@ -48,6 +66,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.R
+import com.example.config.SelfUpdateConfig
 import com.example.data.model.DownloadState
 import com.example.data.remote.SelfUpdateCheckState
 import com.example.data.remote.SelfUpdateRelease
@@ -63,17 +82,36 @@ fun PriStoreSelfUpdateCard(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalLiquidGlassPalette.current
+  val richMotion = LocalRichMotionEnabled.current
   val availableRelease = (checkState as? SelfUpdateCheckState.UpdateAvailable)?.release
   val isChecking = checkState is SelfUpdateCheckState.Checking
   val isDownloading = downloadState is DownloadState.Downloading
   val isInstalling = downloadState is DownloadState.Installing
+  var whatsNewExpanded by rememberSaveable { mutableStateOf(true) }
+  val chevronRotation by
+    animateFloatAsState(
+      targetValue = if (whatsNewExpanded) 180f else 0f,
+      animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+      label = "whatsNewChevron",
+    )
 
   LiquidGlassCard(
     shape = RoundedCornerShape(24.dp),
     elevated = availableRelease != null,
     modifier = modifier.fillMaxWidth().testTag("pristore_self_update_card"),
   ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .then(
+            if (richMotion) {
+              Modifier.animateContentSize(
+                animationSpec =
+                  spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+              )
+            } else Modifier
+          )
+    ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -252,6 +290,101 @@ fun PriStoreSelfUpdateCard(
                 else "Cập nhật PriStore ngay",
               fontWeight = FontWeight.Bold,
             )
+          }
+        }
+      }
+
+      // PriStore What's New? section inside the update-check card
+      Spacer(Modifier.height(12.dp))
+      HorizontalDivider(color = palette.glassBorderBottom.copy(alpha = 0.7f))
+      Spacer(Modifier.height(4.dp))
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { whatsNewExpanded = !whatsNewExpanded }
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag("pristore_whats_new_toggle"),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(
+          modifier =
+            Modifier.size(28.dp)
+              .clip(RoundedCornerShape(9.dp))
+              .background(palette.accentBlue.copy(alpha = 0.14f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = palette.accentBlue,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+          text = "PriStore có gì mới? (v${SelfUpdateConfig.CURRENT_RELEASE_VERSION})",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1f),
+        )
+        Icon(
+          imageVector = Icons.Rounded.ExpandMore,
+          contentDescription = if (whatsNewExpanded) "Thu gọn ghi chú" else "Mở rộng ghi chú",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(20.dp).rotate(chevronRotation),
+        )
+      }
+
+      AnimatedVisibility(
+        visible = whatsNewExpanded,
+        enter =
+          if (richMotion) {
+            expandVertically(
+              spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeIn(spring(stiffness = Spring.StiffnessMedium))
+          } else {
+            fadeIn()
+          },
+        exit =
+          if (richMotion) {
+            shrinkVertically(
+              spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
+            ) + fadeOut(spring(stiffness = Spring.StiffnessMedium))
+          } else {
+            fadeOut()
+          },
+      ) {
+        Column(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(16.dp))
+              .background(palette.pillTrack.copy(alpha = 0.45f))
+              .border(0.6.dp, palette.glassBorderTop.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+              .padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          SelfUpdateConfig.CURRENT_RELEASE_NOTES.forEach { note ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.Top,
+            ) {
+              Box(
+                modifier =
+                  Modifier.padding(top = 6.dp)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(palette.accentBlue)
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
         }
       }

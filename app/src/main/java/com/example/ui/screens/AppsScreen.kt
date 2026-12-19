@@ -239,7 +239,20 @@ fun AppsScreen(
                               onActionClick = { onActionClick(item) },
                               heroHeight = 256.dp,
                               transitionPrefix = "apps_hero",
-                              modifier = Modifier.width(heroBannerWidth),
+                              modifier =
+                                Modifier.width(heroBannerWidth).let { mod ->
+                                  if (richMotion) {
+                                    mod.animateItem(
+                                      fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                      placementSpec =
+                                        spring<IntOffset>(
+                                          dampingRatio = 0.8f,
+                                          stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                      fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                                    )
+                                  } else mod
+                                },
                             )
                           }
                         }
@@ -325,7 +338,20 @@ fun AppsScreen(
                     key = { row -> "cat_grid_${row.joinToString("_") { it.name }}" },
                   ) { row ->
                     Row(
-                      modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                      modifier =
+                        Modifier.fillMaxWidth().widthIn(max = maxContentWidth).let { mod ->
+                          if (richMotion) {
+                            mod.animateItem(
+                              fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                              placementSpec =
+                                spring<IntOffset>(
+                                  dampingRatio = 0.8f,
+                                  stiffness = Spring.StiffnessMediumLow,
+                                ),
+                              fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                            )
+                          } else mod
+                        },
                       horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                       row.forEach { category ->
@@ -407,7 +433,20 @@ fun AppsScreen(
                         onClick = { onAppClick(item, "apps_cat") },
                         onActionClick = { onActionClick(item) },
                         transitionPrefix = "apps_cat",
-                        modifier = Modifier.widthIn(max = maxContentWidth),
+                        modifier =
+                          Modifier.widthIn(max = maxContentWidth).let { mod ->
+                            if (richMotion) {
+                              mod.animateItem(
+                                fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                placementSpec =
+                                  spring<IntOffset>(
+                                    dampingRatio = 0.8f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                  ),
+                                fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                              )
+                            } else mod
+                          },
                       )
                     }
                   } else {
@@ -419,7 +458,20 @@ fun AppsScreen(
                       },
                     ) { row ->
                       Row(
-                        modifier = Modifier.fillMaxWidth().widthIn(max = maxContentWidth),
+                        modifier =
+                          Modifier.fillMaxWidth().widthIn(max = maxContentWidth).let { mod ->
+                            if (richMotion) {
+                              mod.animateItem(
+                                fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                placementSpec =
+                                  spring<IntOffset>(
+                                    dampingRatio = 0.8f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                  ),
+                                fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                              )
+                            } else mod
+                          },
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                       ) {
                         row.forEach { item ->

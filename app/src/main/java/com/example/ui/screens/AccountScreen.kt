@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,6 +76,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
@@ -88,6 +92,7 @@ import com.example.data.remote.SelfUpdateCheckState
 import com.example.data.remote.SelfUpdateRelease
 import com.example.ui.components.ApplyLiquidDialogBlur
 import com.example.ui.components.FloatingLiquidScrolledBar
+import com.example.ui.components.LocalRichMotionEnabled
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.PriStoreSelfUpdateCard
 import com.example.ui.components.StoreScreenHeader
@@ -607,12 +612,29 @@ private fun AccountProfileCard(
   onSignOut: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val richMotion = LocalRichMotionEnabled.current
   LiquidGlassCard(
     shape = RoundedCornerShape(26.dp),
     elevated = true,
     modifier = modifier,
   ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .let { mod ->
+            if (richMotion) {
+              mod.animateContentSize(
+                animationSpec =
+                  spring<IntSize>(
+                    dampingRatio = 0.8f,
+                    stiffness = Spring.StiffnessMediumLow,
+                  )
+              )
+            } else {
+              mod
+            }
+          }
+    ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Image(
           painter = painterResource(id = R.drawable.ic_pristore_logo),
