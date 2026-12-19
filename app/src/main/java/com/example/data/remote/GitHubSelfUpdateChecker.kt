@@ -29,11 +29,20 @@ sealed interface SelfUpdateCheckState {
 
   data object Checking : SelfUpdateCheckState
 
-  data class UpToDate(val checkedAtMs: Long) : SelfUpdateCheckState
+  data class UpToDate(
+    val checkedAtMs: Long,
+    val latestRemoteVersion: String? = null,
+  ) : SelfUpdateCheckState
 
   data class UpdateAvailable(val release: SelfUpdateRelease) : SelfUpdateCheckState
 
   data class Error(val message: String) : SelfUpdateCheckState
+}
+
+sealed interface SelfUpdateCheckOutcome {
+  data class UpdateAvailable(val release: SelfUpdateRelease) : SelfUpdateCheckOutcome
+
+  data class UpToDate(val latestRelease: SelfUpdateRelease) : SelfUpdateCheckOutcome
 }
 
 object GitHubSelfUpdateChecker {
@@ -47,26 +56,38 @@ object GitHubSelfUpdateChecker {
   suspend fun checkForUpdate(
     currentVersionName: String = BuildConfig.VERSION_NAME,
     currentVersionCode: Long = BuildConfig.VERSION_CODE.toLong(),
-  ): Result<SelfUpdateRelease?> =
+  ): Result<SelfUpdateCheckOutcome> =
     withContext(Dispatchers.IO) {
       runCatching {
-        val releaseJson =
-          fetchLatestReleaseWithApk()
-            ?: return@runCatching null
+        val candidates = fetchCandidateReleases()
+        val best =
+          candidates.maxWithOrNull { a, b ->
+            compareReleases(a, b)
+          }
+            ?: throw IOException(
+              "Chưa tìm thấy bản Release kèm file .apk trên GitHub (${SelfUpdateConfig.GITHUB_OWNER}/${SelfUpdateConfig.GITHUB_REPO})."
+            )
 
-        val parsed = parseRelease(releaseJson) ?: return@runCatching null
         val isNewer =
           isRemoteVersionNewer(
             currentVersionName = currentVersionName,
             currentVersionCode = currentVersionCode,
-            remoteVersionName = parsed.versionName,
-            remoteVersionCode = parsed.versionCode,
+            remoteVersionName = best.versionName,
+            remoteVersionCode = best.versionCode,
           )
-        if (isNewer) parsed else null
+        if (isNewer) {
+          SelfUpdateCheckOutcome.UpdateAvailable(best)
+        } else {
+          SelfUpdateCheckOutcome.UpToDate(best)
+        }
       }
     }
 
-  private fun fetchLatestReleaseWithApk(): JSONObject? {
+  private fun fetchCandidateReleases(): List<SelfUpdateRelease> {
+    val parsed = mutableListOf<SelfUpdateRelease>()
+    var sawAnyPublishedRelease = false
+    var sawLatest404 = false
+
     val latestReq =
       Request.Builder()
         .url(SelfUpdateConfig.RELEASES_LATEST_API)
@@ -83,20 +104,27 @@ object GitHubSelfUpdateChecker {
       }
 
     latestResp.use { res ->
-      if (res.isSuccessful) {
-        val body = res.body?.string().orEmpty()
-        val json = runCatching { JSONObject(body) }.getOrNull()
-        if (json != null && !json.optBoolean("draft", false) && selectApkAsset(json) != null) {
-          return json
+      when {
+        res.isSuccessful -> {
+          val json = runCatching { JSONObject(res.body?.string().orEmpty()) }.getOrNull()
+          if (json != null && !json.optBoolean("draft", false)) {
+            sawAnyPublishedRelease = true
+            parseRelease(json)?.let { parsed.add(it) }
+          }
         }
-      } else if (res.code == 403 || res.code == 429) {
-        throw IOException("GitHub tạm giới hạn lượt kiểm tra, vui lòng thử lại sau ít phút.")
-      } else if (res.code != 404) {
-        throw IOException("GitHub trả về mã lỗi HTTP ${res.code}.")
+        res.code == 403 || res.code == 429 -> {
+          throw IOException("GitHub tạm giới hạn lượt kiểm tra, vui lòng thử lại sau ít phút.")
+        }
+        res.code == 404 -> {
+          sawLatest404 = true
+        }
+        else -> {
+          throw IOException("GitHub trả về mã lỗi HTTP ${res.code}.")
+        }
       }
     }
 
-    // Fallback to recent releases list (handles prereleases or releases where latest tag lacked an APK)
+    // Always inspect recent releases list to handle prereleases, out-of-order tags, or missing APK on latest.
     val listReq =
       Request.Builder()
         .url(SelfUpdateConfig.RELEASES_LIST_API)
@@ -109,27 +137,55 @@ object GitHubSelfUpdateChecker {
       try {
         client.newCall(listReq).execute()
       } catch (e: IOException) {
+        if (parsed.isNotEmpty()) return parsed
         throw IOException("Không thể kết nối tới GitHub để kiểm tra cập nhật.", e)
       }
 
     listResp.use { res ->
-      if (res.code == 404) return null
+      if (res.code == 404) {
+        if (parsed.isEmpty()) {
+          throw IOException(
+            "Không tìm thấy repo ${SelfUpdateConfig.GITHUB_OWNER}/${SelfUpdateConfig.GITHUB_REPO} hoặc repo đang ở chế độ Riêng tư (Private)."
+          )
+        }
+        return parsed
+      }
       if (res.code == 403 || res.code == 429) {
+        if (parsed.isNotEmpty()) return parsed
         throw IOException("GitHub tạm giới hạn lượt kiểm tra, vui lòng thử lại sau ít phút.")
       }
       if (!res.isSuccessful) {
+        if (parsed.isNotEmpty()) return parsed
         throw IOException("GitHub trả về mã lỗi HTTP ${res.code}.")
       }
-      val arr = runCatching { JSONArray(res.body?.string().orEmpty()) }.getOrNull() ?: return null
-      for (i in 0 until arr.length()) {
-        val item = arr.optJSONObject(i) ?: continue
-        if (item.optBoolean("draft", false)) continue
-        if (selectApkAsset(item) != null) {
-          return item
+
+      val arr = runCatching { JSONArray(res.body?.string().orEmpty()) }.getOrNull()
+      if (arr != null) {
+        for (i in 0 until arr.length()) {
+          val item = arr.optJSONObject(i) ?: continue
+          if (item.optBoolean("draft", false)) continue
+          sawAnyPublishedRelease = true
+          parseRelease(item)?.let { candidate ->
+            if (parsed.none { it.tagName == candidate.tagName && it.apkDownloadUrl == candidate.apkDownloadUrl }) {
+              parsed.add(candidate)
+            }
+          }
         }
       }
-      return null
     }
+
+    if (parsed.isEmpty()) {
+      if (!sawAnyPublishedRelease || sawLatest404 && !sawAnyPublishedRelease) {
+        throw IOException(
+          "Repo GitHub chưa có bản Release nào (hãy tạo Release mới và đính kèm file .apk, không chỉ tải APK vào thư mục code)."
+        )
+      }
+      throw IOException(
+        "Đã thấy Release trên GitHub nhưng chưa đính kèm file .apk nào."
+      )
+    }
+
+    return parsed
   }
 
   private fun selectApkAsset(release: JSONObject): JSONObject? {
@@ -192,13 +248,13 @@ object GitHubSelfUpdateChecker {
 
   internal fun extractVersionCode(tagName: String, body: String, apkName: String): Long? {
     Regex("""\+(\d+)""").find(tagName)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { return it }
-    Regex("""(?:versionCode|build)\s*[:=#]?\s*(\d+)""", RegexOption.IGNORE_CASE)
+    Regex("""\bversionCode\s*[:=#]\s*(\d+)\b""", RegexOption.IGNORE_CASE)
       .find(body)
       ?.groupValues
       ?.getOrNull(1)
       ?.toLongOrNull()
       ?.let { return it }
-    Regex("""(?:vc|build)[_-]?(\d+)""", RegexOption.IGNORE_CASE)
+    Regex("""(?:^|[_-])(?:vc|build)[_-]?(\d+)(?:\D|$)""", RegexOption.IGNORE_CASE)
       .find(apkName)
       ?.groupValues
       ?.getOrNull(1)
@@ -207,21 +263,29 @@ object GitHubSelfUpdateChecker {
     return null
   }
 
+  private fun compareReleases(a: SelfUpdateRelease, b: SelfUpdateRelease): Int {
+    val semCmp = compareSemVer(a.versionName, b.versionName)
+    if (semCmp != 0) return semCmp
+    val vcA = a.versionCode
+    val vcB = b.versionCode
+    if (vcA != null && vcB != null && vcA != vcB) return vcA.compareTo(vcB)
+    return a.publishedAt.compareTo(b.publishedAt)
+  }
+
   internal fun isRemoteVersionNewer(
     currentVersionName: String,
     currentVersionCode: Long,
     remoteVersionName: String,
     remoteVersionCode: Long?,
   ): Boolean {
-    if (remoteVersionCode != null) {
-      if (remoteVersionCode > currentVersionCode) return true
-      if (remoteVersionCode < currentVersionCode) return false
-    }
     val cmp = compareSemVer(remoteVersionName, currentVersionName)
-    if (cmp != 0) return cmp > 0
+    if (cmp > 0) return true
+    if (remoteVersionCode != null && remoteVersionCode > currentVersionCode) return true
+    if (cmp < 0) return false
 
     // Fallback when tag uses a plain integer like "v2" or "2"
-    val remoteSingleNumber = remoteVersionName.trim().toLongOrNull()
+    val remoteSingleNumber =
+      remoteVersionName.trim().removePrefix("v").removePrefix("V").toLongOrNull()
     if (remoteSingleNumber != null && remoteSingleNumber > currentVersionCode) {
       return true
     }

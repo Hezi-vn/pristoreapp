@@ -20,6 +20,7 @@ import com.example.data.model.StoreApp
 import com.example.data.model.UiState
 import com.example.data.model.UserRole
 import com.example.data.remote.GitHubSelfUpdateChecker
+import com.example.data.remote.SelfUpdateCheckOutcome
 import com.example.data.remote.SelfUpdateCheckState
 import com.example.data.remote.SelfUpdateRelease
 import com.example.data.repository.StoreAppRepository
@@ -269,17 +270,25 @@ class PriStoreViewModel(
       val previous = _selfUpdateState.value
       _selfUpdateState.value = SelfUpdateCheckState.Checking
       GitHubSelfUpdateChecker.checkForUpdate()
-        .onSuccess { release ->
-          if (release != null) {
-            _selfUpdateState.value = SelfUpdateCheckState.UpdateAvailable(release)
-            if (userInitiated) {
-              _dismissedSelfUpdateTag.value = null
+        .onSuccess { outcome ->
+          when (outcome) {
+            is SelfUpdateCheckOutcome.UpdateAvailable -> {
+              _selfUpdateState.value = SelfUpdateCheckState.UpdateAvailable(outcome.release)
+              if (userInitiated) {
+                _dismissedSelfUpdateTag.value = null
+              }
             }
-          } else {
-            _selfUpdateState.value = SelfUpdateCheckState.UpToDate(System.currentTimeMillis())
-            if (userInitiated) {
-              _snackbarMessage.value =
-                "PriStore đang ở phiên bản mới nhất (v${BuildConfig.VERSION_NAME})."
+            is SelfUpdateCheckOutcome.UpToDate -> {
+              val remoteVer = outcome.latestRelease.versionName
+              _selfUpdateState.value =
+                SelfUpdateCheckState.UpToDate(
+                  checkedAtMs = System.currentTimeMillis(),
+                  latestRemoteVersion = remoteVer,
+                )
+              if (userInitiated) {
+                _snackbarMessage.value =
+                  "PriStore đang ở phiên bản mới nhất (máy: v${BuildConfig.VERSION_NAME}, GitHub: v$remoteVer)."
+              }
             }
           }
         }

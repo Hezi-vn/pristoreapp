@@ -166,7 +166,12 @@ fun PriStoreSelfUpdateCard(
             val statusText =
               when (checkState) {
                 SelfUpdateCheckState.Checking -> "Đang kiểm tra bản mới trên GitHub…"
-                is SelfUpdateCheckState.UpToDate -> "Đang dùng phiên bản mới nhất"
+                is SelfUpdateCheckState.UpToDate ->
+                  if (!checkState.latestRemoteVersion.isNullOrBlank()) {
+                    "Đang dùng bản mới nhất (GitHub: v${checkState.latestRemoteVersion})"
+                  } else {
+                    "Đang dùng phiên bản mới nhất"
+                  }
                 is SelfUpdateCheckState.Error -> checkState.message
                 else -> "Tự động cập nhật qua GitHub Releases"
               }
@@ -180,7 +185,7 @@ fun PriStoreSelfUpdateCard(
               text = statusText,
               style = MaterialTheme.typography.bodySmall,
               color = statusColor,
-              maxLines = 2,
+              maxLines = 3,
               overflow = TextOverflow.Ellipsis,
             )
           }
